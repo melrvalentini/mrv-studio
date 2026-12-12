@@ -1,0 +1,15 @@
+{
+  "name": "MRV Studio",
+  "short_name": "Studio",
+  "description": "Content pieces, references and posting dates for VALENTINI.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    {"src": "icons/studio-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/studio-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/studio-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
