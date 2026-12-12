@@ -489,7 +489,22 @@ V.addEventListener('submit',async e=>{
  if(error){b.disabled=false;b.textContent='Sign in';er.textContent=/invalid/i.test(error.message)?'Wrong email or password.':/rate|too many/i.test(error.message)?'Too many tries. Wait a few minutes.':!navigator.onLine?'You’re offline. Connect to sign in.':error.message;return}
  if(data&&data.session)signedIn(data.session);
 });
-async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;AUTHED=true;EMAIL=s.user.email||'';document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
+async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;AUTHED=true;EMAIL=s.user.email||'';document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();if(!D.pieces.length&&!D.refs.length){showImport();return}render();routeHash()}
+/* One-time import, shown only while the tables are empty. Reads the import file on this device and writes it with your own sign-in. */
+function showImport(){
+ V.innerHTML=`<div class="login"><h2>Load your content</h2><p class="mute" style="font-size:14px;margin:0">Studio is empty. Pick the import file (studio-import.json) to copy your pieces, references and postings in. This shows only once.</p><input id="impf" type="file" accept=".json,application/json" style="margin:16px 0"><p class="lerr" id="imperr"></p><p class="mute" id="impmsg" style="font-size:14px"></p></div>`;
+ $('#impf').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;const msg=$('#impmsg'),err=$('#imperr');err.textContent='';
+  try{
+   const P=JSON.parse(await f.text());if(!Array.isArray(P.pieces)||!Array.isArray(P.refs))throw new Error('This is not the Studio import file.');
+   const plan=[['pieces',P.pieces],['refs',P.refs],['tree',P.tree||[]],['prefs',P.prefs||[]],['rtags',P.rtags||[]],['posts',P.posts||[]],['pplat',P.pplat||[]]];
+   for(const[t,rows]of plan){for(let i=0;i<rows.length;i+=100){msg.textContent=`Copying ${t}… ${Math.min(i+100,rows.length)} of ${rows.length}`;const{error}=await sb.from(T[t]).upsert(rows.slice(i,i+100).map(r=>clean(t,r)));if(error)throw error}}
+   if(typeof P.template==='string'){const{error}=await sb.from(T.meta).upsert({key:'piece_template',value:P.template});if(error)throw error}
+   const media=Object.entries(P.media||{});for(const[name,data]of media){msg.textContent='Copying pictures… '+name;const{error}=await sb.from(T.media).upsert({name,data});if(error)throw error}
+   msg.textContent='Done. Opening Studio…';await load();render();toast(`Loaded ${D.pieces.length} pieces and ${D.refs.length} reference entries`);
+  }catch(x){err.textContent='Could not load: '+(x.message||x)+'. Nothing is lost, you can pick the file again.'}
+ });
+}
 async function signOut(){closeSheet();try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
