@@ -248,7 +248,7 @@ function histEntry(h){
  else if(h.tbl==='studio_meta'){what='<b>Page template</b>';if(op==='update'&&('value' in n))body=`<div class="hd">${fieldRow('value',o.value,n.value)}</div>`}
  else if(h.tbl==='studio_media')what=`Picture <b>${esc(h.row_id)}</b>`;
  else what=esc(h.tbl);
- const who=h.user_email?h.user_email:'Setup';
+ const who=h.user_name||h.user_email||'Setup';
  const t=new Date(h.at);const tm=isNaN(t)?'':t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
  return `<div class="he"><div class="hh">${badge}<span class="hw">${what}</span><span class="sp"></span><span class="hu"><span class="avtxt">${esc(who.slice(0,1).toUpperCase())}</span>${esc(who)}</span><span class="mute ht">${esc(tm)}</span></div>${body}</div>`;
 }
@@ -259,7 +259,7 @@ function historyView(){
  if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+'<p class="mute">Loading…</p>'+foot()}
  if(HERR&&!HIST.length)return head+'<p class="mute">Could not load the history. Try Refresh.</p>'+foot();
  const q=Q.toLowerCase();
- const list=HIST.filter(h=>!(h.op==='update'&&h.new&&!Object.keys(h.new).length)).filter(h=>{if(!q)return true;const r={...(h.old||{}),...(h.new||{})};const ids=[h.row_id,...['piece_id','ref_id','tag_id','parent_id','child_id'].map(k=>r[k])].filter(Boolean);return(h.label||'').toLowerCase().includes(q)||(h.user_email||'').toLowerCase().includes(q)||ids.some(i=>item(i)&&nameOf(i).toLowerCase().includes(q))});
+ const list=HIST.filter(h=>!(h.op==='update'&&h.new&&!Object.keys(h.new).length)).filter(h=>{if(!q)return true;const r={...(h.old||{}),...(h.new||{})};const ids=[h.row_id,...['piece_id','ref_id','tag_id','parent_id','child_id'].map(k=>r[k])].filter(Boolean);return(h.label||'').toLowerCase().includes(q)||(h.user_name||h.user_email||'').toLowerCase().includes(q)||ids.some(i=>item(i)&&nameOf(i).toLowerCase().includes(q))});
  if(!list.length)return head+`<p class="mute">${!LIVE?'History is kept in Supabase, so it shows in the live app after you sign in.':Q?'No changes match that search.':'No changes yet. Every edit from now on shows here, with who made it and when.'}</p>`+foot();
  let out='',day='';
  for(const h of list){const d=hDay(h.at);if(d!==day){if(day)out+='</div>';out+=`<div class="sec">${esc(d)}</div><div class="hl">`;day=d}out+=histEntry(h)}
