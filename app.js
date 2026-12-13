@@ -578,11 +578,38 @@ V.addEventListener('drop',async e=>{const col=e.target.closest('[data-col]');if(
  await put('pieces',{id,status:st});render();toast(`Moved to ${to||'No status'}`,async()=>{await put('pieces',{id,status:before});render()})});
 
 /* ---------- sign-in ---------- */
-function showLogin(){
+function showLogin(msg){
  document.body.classList.add('out');
- V.innerHTML=`<div class="login"><h2>Sign in</h2><p class="mute" style="font-size:14px;margin:0">You stay signed in on this device after that.</p><form id="lf" method="post" action="#"><div class="fld"><label for="lemail">Email</label><input id="lemail" name="email" type="email" autocomplete="username" autocapitalize="none" required value="${esc(ls.get('studio.email')||'')}"></div><div class="fld"><label for="lpass">Password</label><input id="lpass" name="password" type="password" autocomplete="current-password" required></div><p class="lerr" id="lerr"></p><button class="btn pri" style="width:100%;min-height:46px;justify-content:center" type="submit">Sign in</button></form></div>`;
+ V.innerHTML=`<div class="login"><h2>Sign in</h2><p class="mute" style="font-size:14px;margin:0">You stay signed in on this device after that.</p><form id="lf" method="post" action="#"><div class="fld"><label for="lemail">Email</label><input id="lemail" name="email" type="email" autocomplete="username" autocapitalize="none" required value="${esc(ls.get('studio.email')||'')}"></div><div class="fld"><label for="lpass">Password</label><input id="lpass" name="password" type="password" autocomplete="current-password" required></div><p class="lerr" id="lerr">${esc(msg||'')}</p><button class="btn pri" style="width:100%;min-height:46px;justify-content:center" type="submit">Sign in</button></form><p style="margin:12px 0 0"><button class="link" id="forgot" type="button">First time, or forgot your password?</button></p></div>`;
+}
+function showSetPw(s){
+ document.body.classList.add('out');
+ V.innerHTML=`<div class="login"><h2>Choose a password</h2><p class="mute" style="font-size:14px;margin:0">For ${esc(s.user.email||'')}. You’ll use it to sign in to Studio.</p><form id="pf" method="post" action="#"><input type="email" autocomplete="username" value="${esc(s.user.email||'')}" hidden><div class="fld"><label for="npass">New password, at least 8 characters</label><input id="npass" type="password" autocomplete="new-password" minlength="8" required></div><p class="lerr" id="perr"></p><button class="btn pri" style="width:100%;min-height:46px;justify-content:center" type="submit">Save password</button></form></div>`;
+}
+let SETPW=false;
+V.addEventListener('click',async e=>{
+ if(!e.target.closest('#forgot'))return;const er=$('#lerr');const m=($('#lemail')&&$('#lemail').value.trim())||'';
+ if(!m){er.textContent='Type your email above first.';$('#lemail').focus();return}
+ ls.set('studio.email',m);er.textContent='Sending…';
+ const{error}=await sb.auth.resetPasswordForEmail(m,{redirectTo:location.origin+location.pathname});
+ er.textContent=error?(/rate|seconds/i.test(error.message)?'Please wait a minute, then try again.':error.message):'Check your email for a link to choose your password.';
+});
+async function authFromLink(){
+ const hp=new URLSearchParams(location.hash.slice(1));
+ const bad='That link has expired. Use “First time, or forgot your password?” for a new one.';
+ if(hp.get('error')||hp.get('error_description')){history.replaceState(null,'',location.pathname+location.search);showLogin(/expired|invalid/i.test(hp.get('error_description')||'')?bad:(hp.get('error_description')||'That link didn’t work.').replace(/\+/g,' '));return 'shown'}
+ if(!hp.get('access_token')||!hp.get('refresh_token'))return null;
+ const type=hp.get('type');history.replaceState(null,'',location.pathname+location.search);
+ const{data,error}=await sb.auth.setSession({access_token:hp.get('access_token'),refresh_token:hp.get('refresh_token')});
+ if(error||!data.session){showLogin(bad);return 'shown'}
+ if(type==='invite'||type==='recovery'){SETPW=true;showSetPw(data.session);return 'shown'}
+ return null;
 }
 V.addEventListener('submit',async e=>{
+ if(e.target.id==='pf'){e.preventDefault();const pw=$('#npass').value;const er=$('#perr');er.textContent='';if(pw.length<8){er.textContent='Use at least 8 characters.';return}
+  const b=e.target.querySelector('button');b.disabled=true;b.textContent='Saving…';
+  const{error}=await sb.auth.updateUser({password:pw});if(error){b.disabled=false;b.textContent='Save password';er.textContent=error.message;return}
+  SETPW=false;const{data:ss}=await sb.auth.getSession();if(ss&&ss.session){toast('Password saved');signedIn(ss.session)}else showLogin('Password saved. Sign in with it.');return}
  if(e.target.id!=='lf')return;e.preventDefault();
  const m=$('#lemail').value.trim(),pw=$('#lpass').value;if(!m||!pw)return;ls.set('studio.email',m);
  const er=$('#lerr');er.textContent='';const b=e.target.querySelector('button');b.disabled=true;b.textContent='Signing in…';
@@ -597,9 +624,10 @@ async function boot(){
  if(!LIVE){
   const saved=ls.get('studio.demo');D=saved&&saved.pieces?saved:JSON.parse(JSON.stringify(window.STUDIO_SEED||D));index();render();routeHash();return;
  }
- let s=null;try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}
- if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
- sb.auth.onAuthStateChange((ev,ss)=>{if(ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
+ const link=await authFromLink();
+ let s=null;if(!link){try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}}
+ if(link){}else if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
+ sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
  setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
  if(LIVE&&'serviceWorker' in navigator){
