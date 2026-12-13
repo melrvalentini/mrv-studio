@@ -36,7 +36,7 @@ const KCOL={ref:'gray',idea:'purple',serie:'orange',strategy:'blue'};
 
 /* ---------- data ---------- */
 let D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};
-let AUTHED=false,EMAIL='',TAB=ls.get('studio.tab')||'pipeline',Q='',BUSY=0;
+let AUTHED=false,EMAIL='',TAB='pipeline',Q='',BUSY=0;
 const byId=new Map();
 function index(){byId.clear();D.pieces.forEach(p=>byId.set(p.id,{k:'piece',r:p}));D.refs.forEach(r=>byId.set(r.id,{k:'ref',r}))}
 const item=id=>byId.get(id);
@@ -52,6 +52,20 @@ const postsOf=pid=>D.posts.filter(p=>p.piece_id===pid).sort((a,b)=>String(a.date
 const platsOf=po=>D.pplat.filter(x=>x.posting_id===po).map(x=>x.ref_id).filter(i=>item(i));
 function pathOf(id,seen=new Set()){const p=parents(id)[0];if(!p||seen.has(p))return[];seen.add(p);return[...pathOf(p,seen),nameOf(p)]}
 const sortPieces=a=>a.sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')));
+/* each person's own layout: tab, open/closed groups, group order, card order, calendar month */
+let GORD=[],CORD=[];
+const userSort=a=>{const r=new Map(CORD.map((id,i)=>[id,i]));const k=x=>r.has(x.id)?r.get(x.id):-1;return sortPieces(a).map((x,i)=>[x,i]).sort((p,q)=>k(p[0])-k(q[0])||p[1]-q[1]).map(x=>x[0])};
+const groupOrder=()=>{const g=GORD.filter(x=>PIPE.includes(x));return[...g,...PIPE.filter(x=>!g.includes(x))]};
+const LDEF=()=>({tab:'pipeline',shut:[],open:[],calm:thisMonth(),groups:[],cards:[]});
+const lkey=()=>'studio.layout.'+(LIVE?(EMAIL||'').toLowerCase():'demo');
+function layoutNow(){return{tab:TAB==='history'?'cal':TAB,shut:[...shut],open:[...open],calm:calM,groups:GORD,cards:CORD}}
+function applyLayout(L){L={...LDEF(),...(L||{})};TAB=['pipeline','board','refs','cal'].includes(L.tab)?L.tab:'pipeline';shut=new Set(L.shut||[]);open=new Set(L.open||[]);calM=Array.isArray(L.calm)&&L.calm.length===2?L.calm:thisMonth();GORD=L.groups||[];CORD=L.cards||[]}
+/* kept on this device only, per login: one device's changes never reach another */
+function saveLayout(){ls.set(lkey(),layoutNow())}
+function loadLayout(){const own=ls.get(lkey());if(own){applyLayout(own);return}
+ const legacy=['studio.tab','studio.shut','studio.open','studio.calm'];
+ if(LIVE&&legacy.some(k=>localStorage.getItem(k)!==null)){applyLayout({tab:ls.get('studio.tab'),shut:ls.get('studio.shut'),open:ls.get('studio.open'),calm:ls.get('studio.calm')});legacy.forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});saveLayout();return}
+ applyLayout({})}
 
 /* ---------- storage ---------- */
 function saveLocal(){if(LIVE)ls.set('studio.cache',D);else ls.set('studio.demo',D)}
@@ -107,7 +121,7 @@ const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 
 
 /* ---------- views ---------- */
 const V=$('#v');
-let shut=new Set(ls.get('studio.shut')||[]);
+let shut=new Set();
 function render(){
  if(REFUSED)return;
  document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
@@ -118,20 +132,20 @@ function render(){
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
 function pipeline(){
- const ps=sortPieces(D.pieces.filter(match));
+ const ps=userSort(D.pieces.filter(match));
  return `<div class="bar"><h1>Pipeline</h1><span class="count">${ps.length} pieces</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
- ${PIPE.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);if(!g.length&&Q)return'';const k='p:'+s;
-  return `<section class="grp ${shut.has(k)?'shut':''}"><button class="gh" data-shut="${esc(k)}"><span class="car"></span>${stChip(s)}<span class="c">${g.length}</span></button>
-  <div class="gal">${g.map(p=>card(p)).join('')||'<div class="empty">Nothing here.</div>'}</div></section>`}).join('')}
+ ${groupOrder().map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);if(!g.length&&Q)return'';const k='p:'+s;
+  return `<section class="grp ${shut.has(k)?'shut':''}" data-grp="${esc(s)}"><div class="gh" role="button" tabindex="0" aria-expanded="${shut.has(k)?'false':'true'}" draggable="true" data-gdrag="${esc(s)}" data-shut="${esc(k)}"><span class="car"></span>${stChip(s)}<span class="c">${g.length}</span></div>
+  <div class="gal">${g.map(p=>card(p,true)).join('')||'<div class="empty">Nothing here.</div>'}</div></section>`}).join('')}
  ${foot()}`;
 }
 function board(){
- const ps=sortPieces(D.pieces.filter(match));
+ const ps=userSort(D.pieces.filter(match));
  return `<div class="bar"><h1>Board</h1><span class="count">${ps.length} pieces · drag a card to change its status</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
  <div class="board">${BOARD.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);
   return `<div class="col" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>${foot()}`;
 }
-let open=new Set(ls.get('studio.open')||[]);
+let open=new Set();
 function refsView(){
  const roots=D.refs.filter(r=>!parents(r.id).length).sort((a,b)=>(a.sort??0)-(b.sort??0));
  let rows='';
@@ -151,7 +165,7 @@ function trow(id,depth,key,flat){
  <div class="tm">${r.kind!=='ref'?chip(KINDLBL[r.kind]||r.kind,KCOL[r.kind]):''}${(r.rating||[]).filter(x=>!['Idea','serie'].includes(x)).map(x=>chip(x,RCOL[x])).join('')}${used?`<span class="cnt">${used} piece${used>1?'s':''}</span>`:''}</div></div>`;
 }
 function prow(p,depth){return `<div class="tr pc"><div class="tn" style="padding-left:${6+depth*20}px"><span class="tog none"></span><button class="tl" data-open="${p.id}">${esc(p.name&&p.name.trim()?p.name:'Untitled')}</button></div><div class="tm">${chip('Piece','acc')}${(p.status||[]).map(s=>stChip(s)).join('')}</div></div>`}
-let calM=ls.get('studio.calm')||(()=>{const d=new Date();return[d.getFullYear(),d.getMonth()]})();
+const thisMonth=()=>{const d=new Date();return[d.getFullYear(),d.getMonth()]};let calM=thisMonth();
 function calendar(){
  const[y,m]=calM;const first=new Date(y,m,1);const start=new Date(y,m,1-((first.getDay()+6)%7));
  const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -185,7 +199,7 @@ async function refresh(){
  try{if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){if(SHEET.classList.contains('on'))flushBody();for(let i=0;i<30&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));await load();render();if(CUR&&item(CUR))drawItem()}else render()}
  finally{setTimeout(()=>b.classList.remove('spin'),300)}
 }
-function openHistory(){TAB='history';ls.set('studio.tab',TAB);HIST=null;render();scrollTo(0,0);loadHist()}
+function openHistory(){TAB='history';saveLayout();HIST=null;render();scrollTo(0,0);loadHist()}
 const HF={name:'Title',status:'Status',rating:'Rating',post_period:'Post period',notes:'Notes',body_html:'Page text',assigned:'Assigned',created_at:'Created',link:'Link',goal_date:'Goal date',tasks:'Tasks',kind:'Type',date:'Date',piece_id:'Piece',value:'Template',data:'Picture'};
 const HSKIP=new Set(['id','sort','created_at']);
 function plain(h){if(h==null)return'';const s=String(h).replace(/<img[^>]*>/gi,' [picture] ').replace(/<a[^>]*class="mention"[^>]*data-id="([^"]*)"[^>]*>.*?<\/a>/gi,(m,id)=>'@'+(item(id)?nameOf(id):'deleted')).replace(/<(br|\/p|\/div|\/li|\/h\d|\/blockquote|\/tr)[^>]*>/gi,'\n').replace(/<li[^>]*>/gi,'• ').replace(/<[^>]+>/g,'');const t=document.createElement('textarea');t.innerHTML=s;return t.value.replace(/[ \t ]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
@@ -494,7 +508,7 @@ function insertMention(id){
 /* ---------- events ---------- */
 document.getElementById('refresh').addEventListener('click',refresh);
 document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
-document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;ls.set('studio.tab',TAB);render();scrollTo(0,0)});
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;saveLayout();render();scrollTo(0,0)});
 V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
 document.addEventListener('click',async e=>{
  const t=e.target;
@@ -527,11 +541,11 @@ document.addEventListener('click',async e=>{
  const nw=t.closest('[data-new]');if(nw){const id=await newPiece(nw.dataset.new,null);render();openItem(id,false);setTimeout(()=>$('#ttl')&&$('#ttl').focus(),30);return}
  const nr=t.closest('[data-newref]');if(nr){const id=await newRef(null,'');render();openItem(id,false);setTimeout(()=>$('#ttl')&&$('#ttl').focus(),30);return}
  const op=t.closest('[data-open]');if(op&&op.dataset.open){if(SHEET.classList.contains('on'))flushBody();openItem(op.dataset.open,SHEET.classList.contains('on'));return}
- const sh=t.closest('[data-shut]');if(sh){const k=sh.dataset.shut;shut.has(k)?shut.delete(k):shut.add(k);ls.set('studio.shut',[...shut]);render();return}
- const tg=t.closest('[data-tog]');if(tg){const k=tg.dataset.tog;open.has(k)?open.delete(k):open.add(k);ls.set('studio.open',[...open]);render();return}
- if(t.closest('[data-collapse]')){open.clear();ls.set('studio.open',[]);render();return}
- const cl=t.closest('[data-cal]');if(cl){const v=+cl.dataset.cal;if(!v){const d=new Date();calM=[d.getFullYear(),d.getMonth()]}else{let[y,m]=calM;m+=v;if(m<0){m=11;y--}if(m>11){m=0;y++}calM=[y,m]}ls.set('studio.calm',calM);render();return}
- const cg=t.closest('[data-calgo]');if(cg){const d=new Date(cg.dataset.calgo.slice(0,10)+'T12:00:00');calM=[d.getFullYear(),d.getMonth()];ls.set('studio.calm',calM);render();return}
+ const sh=t.closest('[data-shut]');if(sh){const k=sh.dataset.shut;shut.has(k)?shut.delete(k):shut.add(k);saveLayout();render();return}
+ const tg=t.closest('[data-tog]');if(tg){const k=tg.dataset.tog;open.has(k)?open.delete(k):open.add(k);saveLayout();render();return}
+ if(t.closest('[data-collapse]')){open.clear();saveLayout();render();return}
+ const cl=t.closest('[data-cal]');if(cl){const v=+cl.dataset.cal;if(!v){const d=new Date();calM=[d.getFullYear(),d.getMonth()]}else{let[y,m]=calM;m+=v;if(m<0){m=11;y--}if(m>11){m=0;y++}calM=[y,m]}saveLayout();render();return}
+ const cg=t.closest('[data-calgo]');if(cg){const d=new Date(cg.dataset.calgo.slice(0,10)+'T12:00:00');calM=[d.getFullYear(),d.getMonth()];saveLayout();render();return}
  if(t.closest('#reset')){const snap=JSON.stringify(D);D=JSON.parse(JSON.stringify(window.STUDIO_SEED));index();saveLocal();render();toast('Back to the Notion copy',()=>{D=JSON.parse(snap);index();saveLocal();render()});return}
  if(t.closest('[data-hrefresh]')){HIST=null;render();loadHist();return}
  if(t.closest('[data-hmore]')){loadHist(true);render();return}
@@ -570,13 +584,43 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!POP.hidden){clo
 document.addEventListener('selectionchange',()=>{if(popState&&popState.at&&document.activeElement&&document.activeElement.id==='doc')atCheck()});
 /* board drag and drop */
 let dragId=null,dragFrom=null;
-V.addEventListener('dragstart',e=>{const c=e.target.closest('[data-piece]');if(!c)return;dragId=c.dataset.piece;dragFrom=c.closest('[data-col]')?.dataset.col??'';c.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}});
+V.addEventListener('dragstart',e=>{if(TAB!=='board')return;const c=e.target.closest('[data-piece]');if(!c)return;dragId=c.dataset.piece;dragFrom=c.closest('[data-col]')?.dataset.col??'';c.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}});
 V.addEventListener('dragend',e=>{const c=e.target.closest('[data-piece]');if(c)c.classList.remove('dragging');V.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))});
-V.addEventListener('dragover',e=>{const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();V.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over')});
-V.addEventListener('drop',async e=>{const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();const to=col.dataset.col;const p=item(dragId).r;const before=[...(p.status||[])];
+V.addEventListener('dragover',e=>{if(TAB!=='board')return;const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();V.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over')});
+V.addEventListener('drop',async e=>{if(TAB!=='board')return;const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();const to=col.dataset.col;const p=item(dragId).r;const before=[...(p.status||[])];
  let st=before.filter(s=>s!==dragFrom);if(to&&!st.includes(to))st.unshift(to);if(!to)st=[];
  const id=dragId;dragId=null;if(JSON.stringify(st)===JSON.stringify(before)){render();return}
  await put('pieces',{id,status:st});render();toast(`Moved to ${to||'No status'}`,async()=>{await put('pieces',{id,status:before});render()})});
+
+
+/* pipeline drag: cards within and between groups, whole groups by their name */
+let PD=null;
+const clearIns=()=>V.querySelectorAll('.ins-l,.ins-r,.ins-t,.ins-u,.gins-t,.gins-u,.grp.over').forEach(x=>x.classList.remove('ins-l','ins-r','ins-t','ins-u','gins-t','gins-u','over'));
+function cardSide(c,e){const r=c.getBoundingClientRect();const gal=c.closest('.gal');const cols=gal?getComputedStyle(gal).gridTemplateColumns.split(' ').filter(Boolean).length:1;
+ return cols>1?(e.clientX<r.left+r.width/2?'l':'r'):(e.clientY<r.top+r.height/2?'t':'u')}
+V.addEventListener('dragstart',e=>{if(TAB!=='pipeline')return;
+ const gh=e.target.closest&&e.target.closest('[data-gdrag]');
+ if(gh){PD={kind:'group',id:gh.dataset.gdrag};gh.closest('.grp').classList.add('gdragging')}
+ else{const c=e.target.closest&&e.target.closest('[data-piece]');if(!c)return;PD={kind:'card',id:c.dataset.piece,from:c.closest('[data-grp]').dataset.grp};c.classList.add('dragging')}
+ e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',PD.id)}catch(_){}});
+V.addEventListener('dragend',()=>{if(TAB!=='pipeline')return;PD=null;clearIns();V.querySelectorAll('.dragging,.gdragging').forEach(x=>x.classList.remove('dragging','gdragging'))});
+V.addEventListener('dragover',e=>{if(TAB!=='pipeline'||!PD)return;const sec=e.target.closest('[data-grp]');if(!sec)return;e.preventDefault();clearIns();
+ if(PD.kind==='group'){if(sec.dataset.grp===PD.id)return;const r=sec.getBoundingClientRect();sec.classList.add(e.clientY<r.top+r.height/2?'gins-t':'gins-u');return}
+ const c=e.target.closest('[data-piece]');if(c&&c.dataset.piece!==PD.id&&!sec.classList.contains('shut'))c.classList.add('ins-'+cardSide(c,e));else sec.classList.add('over')});
+V.addEventListener('drop',async e=>{if(TAB!=='pipeline'||!PD)return;const sec=e.target.closest('[data-grp]');if(!sec){PD=null;clearIns();return}e.preventDefault();const d=PD;PD=null;
+ if(d.kind==='group'){const to=sec.dataset.grp;clearIns();if(to===d.id){render();return}const r=sec.getBoundingClientRect();const after=e.clientY>=r.top+r.height/2;
+  const g=groupOrder().filter(x=>x!==d.id);g.splice(g.indexOf(to)+(after?1:0),0,d.id);GORD=g;saveLayout();render();return}
+ const to=sec.dataset.grp;const c=e.target.closest('[data-piece]');const side=c&&c.dataset.piece!==d.id&&!sec.classList.contains('shut')?cardSide(c,e):null;clearIns();
+ const all=userSort([...D.pieces]).map(x=>x.id).filter(x=>x!==d.id);
+ if(side){all.splice(all.indexOf(c.dataset.piece)+(side==='r'||side==='u'?1:0),0,d.id)}
+ else{const inG=[...sec.querySelectorAll('[data-piece]')].map(x=>x.dataset.piece).filter(x=>x!==d.id);
+  if(inG.length)all.splice(all.indexOf(inG[inG.length-1])+1,0,d.id);else all.unshift(d.id)}
+ CORD=all;saveLayout();
+ const p=item(d.id).r;const before=[...(p.status||[])];let st=before;
+ if(to!==d.from){st=before.filter(x=>x!==d.from);if(to&&!st.includes(to))st.unshift(to);if(!to)st=[]}
+ if(JSON.stringify(st)===JSON.stringify(before)){render();return}
+ await put('pieces',{id:d.id,status:st});render();toast(`Moved to ${to||'No status'}`,async()=>{await put('pieces',{id:d.id,status:before});render()})});
+V.addEventListener('keydown',e=>{const gh=e.target.closest&&e.target.closest('.gh[data-shut]');if(gh&&(e.key==='Enter'||e.key===' ')){e.preventDefault();gh.click()}});
 
 /* ---------- sign-in ---------- */
 function showLogin(msg){
@@ -627,12 +671,12 @@ function showRefused(email){
 }
 async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;
  if(!(await allowed('studio'))){REFUSED=true;AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}showRefused(s.user.email);return}
- REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
-async function signOut(){closeSheet();try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
+ REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
+async function signOut(){closeSheet();try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
  if(!LIVE){
-  const saved=ls.get('studio.demo');D=saved&&saved.pieces?saved:JSON.parse(JSON.stringify(window.STUDIO_SEED||D));index();render();routeHash();return;
+  loadLayout();const saved=ls.get('studio.demo');D=saved&&saved.pieces?saved:JSON.parse(JSON.stringify(window.STUDIO_SEED||D));index();render();routeHash();return;
  }
  const link=await authFromLink();
  let s=null;if(!link){try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}}
