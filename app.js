@@ -109,6 +109,7 @@ const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 
 const V=$('#v');
 let shut=new Set(ls.get('studio.shut')||[]);
 function render(){
+ if(REFUSED)return;
  document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
@@ -617,7 +618,16 @@ V.addEventListener('submit',async e=>{
  if(error){b.disabled=false;b.textContent='Sign in';er.textContent=/invalid/i.test(error.message)?'Wrong email or password.':/rate|too many/i.test(error.message)?'Too many tries. Wait a few minutes.':!navigator.onLine?'You’re offline. Connect to sign in.':error.message;return}
  if(data&&data.session)signedIn(data.session);
 });
-async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;AUTHED=true;EMAIL=s.user.email||'';document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
+async function allowed(app){try{const{data,error}=await sb.rpc('my_apps');if(error||!data)return true;return data[app]!==false}catch(e){return true}}
+let REFUSED=false;
+function showRefused(email){
+ document.body.classList.add('out');
+ V.innerHTML=`<div class="login"><h2>Access refused</h2><p class="mute" style="margin:0">Ask your admin for access.</p><p class="mute" style="margin:8px 0 0">Signed in as ${esc(email||'')}</p><button class="btn" id="refout" type="button" style="margin-top:14px;width:100%">Sign out</button></div>`;
+ document.getElementById('refout').onclick=async()=>{try{await sb.auth.signOut({scope:'local'})}catch(e){}REFUSED=false;showLogin()};
+}
+async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;
+ if(!(await allowed('studio'))){REFUSED=true;AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}showRefused(s.user.email);return}
+ REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
 async function signOut(){closeSheet();try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
@@ -627,7 +637,7 @@ async function boot(){
  const link=await authFromLink();
  let s=null;if(!link){try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}}
  if(link){}else if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
- sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
+ sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&!REFUSED&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
  setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
  if(LIVE&&'serviceWorker' in navigator){
