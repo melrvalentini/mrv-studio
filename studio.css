@@ -193,7 +193,28 @@ button.chip{cursor:pointer}
 #toast button{border:0;background:#111;color:var(--ink);border-radius:8px;min-height:36px;padding:4px 12px;font-weight:600;flex:none}
 .foot{margin-top:40px;color:var(--mute);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .foot button{border:1px solid var(--line);background:none;border-radius:8px;min-height:36px;padding:4px 12px;font-size:13px;color:var(--mute)}
+#hist{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--mute);display:grid;place-items:center;padding:0}
+#hist svg{width:20px;height:20px}
+#hist:hover,#hist[aria-pressed=true]{color:var(--ink);background:var(--line);border-color:var(--edge)}
+body.out #hist{display:none}
+.hl{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.he{padding:10px 14px;border-bottom:1px solid var(--line)}
+.he:last-child{border-bottom:0}
+.hh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.hw{min-width:0}.hw .link{font-size:14px}
+.hu{display:inline-flex;align-items:center;gap:6px;color:var(--mute);font-size:13px}
+.ht{font-size:13px;font-variant-numeric:tabular-nums}
+.hd{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 12px;margin-top:8px;font-size:14px}
+.hk{color:var(--mute);font-size:13px;padding-top:1px}
+.hv{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}
+.hv.txt{display:block;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;max-height:340px;overflow:auto}
+.hd del{color:var(--bad);background:var(--badsoft);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad) 60%,transparent);border-radius:3px;padding:0 2px}
+.hd ins{color:var(--ok);background:var(--oksoft);text-decoration:none;border-radius:3px;padding:0 2px}
+.hd .hc{font-size:12px;border-radius:6px;padding:1px 7px}
 @media(max-width:760px){
+ #hist{margin-left:auto}
+ .hd{grid-template-columns:1fr;gap:2px}
+ .hk{padding-top:6px}
  nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));justify-content:space-around;z-index:30}
  nav.tabs button{flex-direction:column;gap:2px;font-size:12px;padding:6px 8px;min-height:52px}
  nav.tabs svg{width:22px;height:22px}

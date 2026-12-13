@@ -109,11 +109,11 @@ const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 
 const V=$('#v');
 let shut=new Set(ls.get('studio.shut')||[]);
 function render(){
- document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));
+ document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
- if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else V.innerHTML=calendar();
+ if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else V.innerHTML=calendar();
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
 function pipeline(){
@@ -169,6 +169,98 @@ function calendar(){
  ${foot()}`;
 }
 function foot(){return `<div class="foot">${LIVE?`<span>Signed in as ${esc(EMAIL)}</span><button id="out">Sign out</button>`:`<span>Test version. Changes stay in this browser.</span><button id="reset">Reset to the Notion copy</button>`}</div>`}
+
+/* ---------- history ---------- */
+let HIST=null,HMORE=false,HBUSY=false,HERR=false;const HPAGE=100;
+async function loadHist(more){
+ if(!LIVE){HIST=window.STUDIO_HIST_TEST||[];HMORE=false;render();return}
+ if(HBUSY)return;HBUSY=true;HERR=false;
+ try{const from=more&&HIST?HIST.length:0;const{data,error}=await sb.from('studio_history').select('*').order('at',{ascending:false}).order('id',{ascending:false}).range(from,from+HPAGE-1);if(error)throw error;HIST=(more&&HIST?HIST:[]).concat(data||[]);HMORE=(data||[]).length===HPAGE}
+ catch(e){if(!HIST){HIST=[];HERR=true}toast(navigator.onLine?'Could not load the history: '+(e.message||e):'You’re offline. The history needs a connection.')}
+ finally{HBUSY=false;if(TAB==='history')render()}
+}
+function openHistory(){TAB='history';ls.set('studio.tab',TAB);HIST=null;render();scrollTo(0,0);loadHist()}
+const HF={name:'Title',status:'Status',rating:'Rating',post_period:'Post period',notes:'Notes',body_html:'Page text',assigned:'Assigned',created_at:'Created',link:'Link',goal_date:'Goal date',tasks:'Tasks',kind:'Type',date:'Date',piece_id:'Piece',value:'Template',data:'Picture'};
+const HSKIP=new Set(['id','sort','created_at']);
+function plain(h){if(h==null)return'';const s=String(h).replace(/<img[^>]*>/gi,' [picture] ').replace(/<a[^>]*class="mention"[^>]*data-id="([^"]*)"[^>]*>.*?<\/a>/gi,(m,id)=>'@'+(item(id)?nameOf(id):'deleted')).replace(/<(br|\/p|\/div|\/li|\/h\d|\/blockquote|\/tr)[^>]*>/gi,'\n').replace(/<li[^>]*>/gi,'• ').replace(/<[^>]+>/g,'');const t=document.createElement('textarea');t.innerHTML=s;return t.value.replace(/[ \t ]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+function fval(k,v){
+ if(v==null||v==='')return'';
+ if(k==='body_html'||k==='value')return plain(v);
+ if(k==='tasks'&&Array.isArray(v))return v.map(t=>(t.done?'☑ ':'☐ ')+(t.title||'')).join('\n');
+ if(k==='piece_id')return item(v)?nameOf(v):'(deleted piece)';
+ if(k==='kind')return KINDLBL[v]||v;
+ if(k==='goal_date'||k==='date')return fmtD(String(v));
+ if(Array.isArray(v))return v.join(', ');
+ if(typeof v==='object')return JSON.stringify(v);
+ return String(v);
+}
+function wdiff(a,b){
+ const A=a.split(/(\s+)/).filter(x=>x!==''),B=b.split(/(\s+)/).filter(x=>x!=='');
+ let p=0;while(p<A.length&&p<B.length&&A[p]===B[p])p++;
+ let s=0;while(s<A.length-p&&s<B.length-p&&A[A.length-1-s]===B[B.length-1-s])s++;
+ const a1=A.slice(p,A.length-s),b1=B.slice(p,B.length-s);const out=[];
+ const pre=A.slice(0,p).join(''),suf=A.slice(A.length-s).join('');
+ const ctx=(t,end)=>{if(t.length<=160)return t;return end?t.slice(0,140)+' …':'… '+t.slice(-140)};
+ if(pre)out.push(['=',ctx(pre,false)]);
+ if(a1.length*b1.length>2500000){if(a1.length)out.push(['-',a1.join('')]);if(b1.length)out.push(['+',b1.join('')])}
+ else{
+  const n=a1.length,m=b1.length;const L=Array.from({length:n+1},()=>new Uint32Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a1[i]===b1[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  let i=0,j=0;const push=(o,t)=>{const l=out[out.length-1];if(l&&l[0]===o)l[1]+=t;else out.push([o,t])};
+  while(i<n||j<m){if(i<n&&j<m&&a1[i]===b1[j]){push('=',a1[i]);i++;j++}else if(j<m&&(i>=n||L[i][j+1]>=L[i+1][j])){push('+',b1[j]);j++}else{push('-',a1[i]);i++}}
+  for(const o of out)if(o[0]==='='&&o!==out[0]&&o[1].length>220)o[1]=o[1].slice(0,100)+' … '+o[1].slice(-100);
+ }
+ if(suf)out.push(['=',ctx(suf,true)]);
+ return out.map(([o,t])=>o==='='?`<span>${esc(t)}</span>`:o==='-'?`<del>${esc(t)}</del>`:`<ins>${esc(t)}</ins>`).join('');
+}
+function fieldRow(k,o,n){
+ const lb=`<div class="hk">${esc(HF[k]||k)}</div>`;
+ if(Array.isArray(o)||Array.isArray(n)){if(k!=='tasks'){const a=o||[],b=n||[];if(!a.length&&!b.length)return'';const rm=a.filter(x=>!b.includes(x)),ad=b.filter(x=>!a.includes(x));return `${lb}<div class="hv">${rm.map(x=>`<del class="hc">${esc(x)}</del>`).join('')}${ad.map(x=>`<ins class="hc">${esc(x)}</ins>`).join('')}${!rm.length&&!ad.length?'<span class="mute">Order changed</span>':''}</div>`}}
+ const a=fval(k,o),b=fval(k,n);
+ if(a===b)return'';
+ if(k==='body_html'||k==='notes'||k==='name'||k==='value'||k==='tasks')return `${lb}<div class="hv txt">${!a?`<ins>${esc(b)}</ins>`:!b?`<del>${esc(a)}</del>`:wdiff(a,b)}</div>`;
+ return `${lb}<div class="hv">${a?`<del>${esc(a)}</del>`:''}${a&&b?' <span class="mute">→</span> ':''}${b?`<ins>${esc(b)}</ins>`:''}</div>`;
+}
+const HTBL={studio_pieces:'pieces',studio_refs:'refs',studio_postings:'posts'};
+const nm=id=>item(id)?`<button class="link" data-open="${id}">${esc(nameOf(id))}</button>`:'<span class="mute">(deleted item)</span>';
+function histEntry(h){
+ const op=h.op,o=h.old||{},n=h.new||{},r={...o,...n};
+ const badge=op==='insert'?chip('Added','green'):op==='delete'?chip('Removed','red'):chip('Changed','blue');
+ let what='',body='';
+ const main=HTBL[h.tbl];
+ if(main){
+  const id=main==='posts'?r.piece_id:h.row_id;
+  const kind=main==='pieces'?'Piece':main==='posts'?'Posting':(KINDLBL[r.kind]||(item(h.row_id)&&KINDLBL[item(h.row_id).r.kind])||'Reference');
+  const title=(h.label||'').trim()||(main==='posts'?'Posting':'Untitled');
+  what=`<span class="mute">${kind}</span> ${op!=='delete'&&item(id)&&main!=='posts'?`<button class="link" data-open="${id}">${esc(title)}</button>`:`<b>${esc(title)}</b>`}${main==='posts'&&r.piece_id?` <span class="mute">on</span> ${nm(r.piece_id)}`:''}`;
+  const src=op==='update'?Object.keys({...o,...n}):Object.keys(r);
+  const rows=src.filter(k=>!HSKIP.has(k)&&!(op!=='update'&&(k==='name'||k==='kind'))&&!(op==='update'&&(k==='piece_id'&&main!=='posts'))).map(k=>op==='update'?fieldRow(k,o[k],n[k]):op==='insert'?fieldRow(k,null,n[k]):fieldRow(k,o[k],null)).join('');
+  body=rows?`<div class="hd">${rows}</div>`:'';
+ }else if(h.tbl==='studio_ref_tree')what=op==='insert'?`Put ${nm(r.child_id)} under ${nm(r.parent_id)}`:op==='delete'?`Took ${nm(r.child_id)} out of ${nm(r.parent_id)}`:`Reordered under ${nm(r.parent_id)}`;
+ else if(h.tbl==='studio_piece_refs')what=op==='delete'?(r.is_parent?`Took ${nm(r.piece_id)} out of ${nm(r.ref_id)}`:`Unlinked ${nm(r.ref_id)} from ${nm(r.piece_id)}`):(r.is_parent?`Put ${nm(r.piece_id)} under ${nm(r.ref_id)}`:`Linked ${nm(r.ref_id)} to ${nm(r.piece_id)}`);
+ else if(h.tbl==='studio_ref_tags')what=op==='delete'?`Removed tag ${nm(r.tag_id)} from ${nm(r.ref_id)}`:`Tagged ${nm(r.ref_id)} with ${nm(r.tag_id)}`;
+ else if(h.tbl==='studio_posting_platforms'){const po=D.posts.find(p=>p.id===r.posting_id);const on=po&&po.piece_id?` on ${nm(po.piece_id)}`:'';what=op==='delete'?`Removed platform ${nm(r.ref_id)} from a posting${on}`:`Added platform ${nm(r.ref_id)} to a posting${on}`}
+ else if(h.tbl==='studio_meta'){what='<b>Page template</b>';if(op==='update'&&('value' in n))body=`<div class="hd">${fieldRow('value',o.value,n.value)}</div>`}
+ else if(h.tbl==='studio_media')what=`Picture <b>${esc(h.row_id)}</b>`;
+ else what=esc(h.tbl);
+ const who=h.user_email?h.user_email:'Setup';
+ const t=new Date(h.at);const tm=isNaN(t)?'':t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+ return `<div class="he"><div class="hh">${badge}<span class="hw">${what}</span><span class="sp"></span><span class="hu"><span class="avtxt">${esc(who.slice(0,1).toUpperCase())}</span>${esc(who)}</span><span class="mute ht">${esc(tm)}</span></div>${body}</div>`;
+}
+function hDay(s){const d=new Date(s);if(isNaN(d))return'';const k=x=>x.getFullYear()+'-'+x.getMonth()+'-'+x.getDate();const t=new Date();const y=new Date();y.setDate(t.getDate()-1);if(k(d)===k(t))return'Today';if(k(d)===k(y))return'Yesterday';return['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+(d.getFullYear()!==t.getFullYear()?' '+d.getFullYear():'')}
+function historyView(){
+ const head=`<div class="bar"><h1>History</h1><span class="sp"></span>${srch()}<button class="btn sm" data-hrefresh>Refresh</button></div>`;
+ if(HIST===null&&!LIVE)HIST=window.STUDIO_HIST_TEST||[];
+ if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+'<p class="mute">Loading…</p>'+foot()}
+ if(HERR&&!HIST.length)return head+'<p class="mute">Could not load the history. Try Refresh.</p>'+foot();
+ const q=Q.toLowerCase();
+ const list=HIST.filter(h=>!(h.op==='update'&&h.new&&!Object.keys(h.new).length)).filter(h=>{if(!q)return true;const r={...(h.old||{}),...(h.new||{})};const ids=[h.row_id,...['piece_id','ref_id','tag_id','parent_id','child_id'].map(k=>r[k])].filter(Boolean);return(h.label||'').toLowerCase().includes(q)||(h.user_email||'').toLowerCase().includes(q)||ids.some(i=>item(i)&&nameOf(i).toLowerCase().includes(q))});
+ if(!list.length)return head+`<p class="mute">${!LIVE?'History is kept in Supabase, so it shows in the live app after you sign in.':Q?'No changes match that search.':'No changes yet. Every edit from now on shows here, with who made it and when.'}</p>`+foot();
+ let out='',day='';
+ for(const h of list){const d=hDay(h.at);if(d!==day){if(day)out+='</div>';out+=`<div class="sec">${esc(d)}</div><div class="hl">`;day=d}out+=histEntry(h)}
+ out+='</div>';
+ return head+out+(HMORE?`<p><button class="btn" data-hmore>${HBUSY?'Loading…':'Show older changes'}</button></p>`:'')+foot();
+}
 
 /* ---------- item page ---------- */
 const SH=$('#sh'),SHEET=$('#sheet');let CUR=null,stack=[];
@@ -394,6 +486,7 @@ function insertMention(id){
 }
 
 /* ---------- events ---------- */
+document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;ls.set('studio.tab',TAB);render();scrollTo(0,0)});
 V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
 document.addEventListener('click',async e=>{
@@ -433,6 +526,8 @@ document.addEventListener('click',async e=>{
  const cl=t.closest('[data-cal]');if(cl){const v=+cl.dataset.cal;if(!v){const d=new Date();calM=[d.getFullYear(),d.getMonth()]}else{let[y,m]=calM;m+=v;if(m<0){m=11;y--}if(m>11){m=0;y++}calM=[y,m]}ls.set('studio.calm',calM);render();return}
  const cg=t.closest('[data-calgo]');if(cg){const d=new Date(cg.dataset.calgo.slice(0,10)+'T12:00:00');calM=[d.getFullYear(),d.getMonth()];ls.set('studio.calm',calM);render();return}
  if(t.closest('#reset')){const snap=JSON.stringify(D);D=JSON.parse(JSON.stringify(window.STUDIO_SEED));index();saveLocal();render();toast('Back to the Notion copy',()=>{D=JSON.parse(snap);index();saveLocal();render()});return}
+ if(t.closest('[data-hrefresh]')){HIST=null;render();loadHist();return}
+ if(t.closest('[data-hmore]')){loadHist(true);render();return}
  if(t.closest('#out')){signOut();return}
 });
 function drawItemKeepPop(){const keep=popState;const html=POP.innerHTML;const st=POP.style.cssText;drawItem();popState=keep;POP.innerHTML=html;POP.style.cssText=st;POP.hidden=false;if(keep&&keep.draw)keep.draw()}
