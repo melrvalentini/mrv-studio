@@ -193,10 +193,12 @@ button.chip{cursor:pointer}
 #toast button{border:0;background:#111;color:var(--ink);border-radius:8px;min-height:36px;padding:4px 12px;font-weight:600;flex:none}
 .foot{margin-top:40px;color:var(--mute);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .foot button{border:1px solid var(--line);background:none;border-radius:8px;min-height:36px;padding:4px 12px;font-size:13px;color:var(--mute)}
-#hist{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--mute);display:grid;place-items:center;padding:0}
-#hist svg{width:20px;height:20px}
-#hist:hover,#hist[aria-pressed=true]{color:var(--ink);background:var(--line);border-color:var(--edge)}
-body.out #hist{display:none}
+#hist,#refresh{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--mute);display:grid;place-items:center;padding:0}
+#hist svg,#refresh svg{width:20px;height:20px}
+#hist:hover,#refresh:hover,#hist[aria-pressed=true]{color:var(--ink);background:var(--line);border-color:var(--edge)}
+body.out #hist,body.out #refresh,#hist[hidden]{display:none}
+#refresh.spin svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .hl{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
 .he{padding:10px 14px;border-bottom:1px solid var(--line)}
 .he:last-child{border-bottom:0}
@@ -212,7 +214,7 @@ body.out #hist{display:none}
 .hd ins{color:var(--ok);background:var(--oksoft);text-decoration:none;border-radius:3px;padding:0 2px}
 .hd .hc{font-size:12px;border-radius:6px;padding:1px 7px}
 @media(max-width:760px){
- #hist{margin-left:auto}
+ #refresh{margin-left:auto}
  .hd{grid-template-columns:1fr;gap:2px}
  .hk{padding-top:6px}
  nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));justify-content:space-around;z-index:30}

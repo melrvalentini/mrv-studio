@@ -109,7 +109,7 @@ const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 
 const V=$('#v');
 let shut=new Set(ls.get('studio.shut')||[]);
 function render(){
- document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');
+ document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
@@ -178,6 +178,11 @@ async function loadHist(more){
  try{const from=more&&HIST?HIST.length:0;const{data,error}=await sb.from('studio_history').select('*').order('at',{ascending:false}).order('id',{ascending:false}).range(from,from+HPAGE-1);if(error)throw error;HIST=(more&&HIST?HIST:[]).concat(data||[]);HMORE=(data||[]).length===HPAGE}
  catch(e){if(!HIST){HIST=[];HERR=true}toast(navigator.onLine?'Could not load the history: '+(e.message||e):'You’re offline. The history needs a connection.')}
  finally{HBUSY=false;if(TAB==='history')render()}
+}
+async function refresh(){
+ const b=$('#refresh');if(b.classList.contains('spin'))return;b.classList.add('spin');
+ try{if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){if(SHEET.classList.contains('on'))flushBody();for(let i=0;i<30&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));await load();render();if(CUR&&item(CUR))drawItem()}else render()}
+ finally{setTimeout(()=>b.classList.remove('spin'),300)}
 }
 function openHistory(){TAB='history';ls.set('studio.tab',TAB);HIST=null;render();scrollTo(0,0);loadHist()}
 const HF={name:'Title',status:'Status',rating:'Rating',post_period:'Post period',notes:'Notes',body_html:'Page text',assigned:'Assigned',created_at:'Created',link:'Link',goal_date:'Goal date',tasks:'Tasks',kind:'Type',date:'Date',piece_id:'Piece',value:'Template',data:'Picture'};
@@ -486,6 +491,7 @@ function insertMention(id){
 }
 
 /* ---------- events ---------- */
+document.getElementById('refresh').addEventListener('click',refresh);
 document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;ls.set('studio.tab',TAB);render();scrollTo(0,0)});
 V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
