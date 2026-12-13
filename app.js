@@ -602,7 +602,11 @@ async function boot(){
  sb.auth.onAuthStateChange((ev,ss)=>{if(ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
  setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
- if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ if(LIVE&&'serviceWorker' in navigator){
+  const had=!!navigator.serviceWorker.controller;let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloaded){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})})}).catch(()=>{});
+ }
 }
 addEventListener('beforeunload',()=>flushBody());
 boot();
