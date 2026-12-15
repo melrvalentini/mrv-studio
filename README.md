@@ -9,6 +9,8 @@ Content planning for VALENTINI: pieces, references and posting dates. It replace
 
 Each card opens a page with its properties and a text editor (headings, lists, links, `@` links to other items).
 
+- **@ people**: type `@` and a name in a page to tag someone. They get a notification on the bell (beside refresh) and, if they turned alerts on, on their phone. The `studio_notify` trigger makes the notifications; the `studio-push` edge function sends the phone alerts (every minute, or as soon as the writer closes the page).
+
 ## How it runs
 
 A static site on GitHub Pages. Data lives in Supabase (project `tawsbbdlmzkigeusooiz`), in the `studio_*` tables. Only signed-in INI members can read or write them (row level security uses `ini.is_member()`). Pictures from the pages are kept in the `studio_media` table, so they stay private too.

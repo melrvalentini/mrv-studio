@@ -27,7 +27,11 @@ const PERIODS=['Prepa','Pre launch','Launch','Post launch','Need action'];
 const PCOL={'Prepa':'gray','Pre launch':'yellow','Launch':'acc','Post launch':'blue','Need action':'red'};
 const PSTAT=['Queued','Problem','Posted'];
 const PSCOL={'Queued':'yellow','Problem':'red','Posted':'green'};
-const AVATAR={'Mel R. Valentini':'avatar-mel.jpg','george foreman':null};
+const AVATAR={'Mel R. Valentini':'avatar-mel.jpg','George':null};
+/* the people who can sign in to Studio; @ tags them inside the page text */
+let PEOPLE=[{email:'mel@demo',name:'Mel',assign:'Mel R. Valentini'},{email:'george@demo',name:'George',assign:'George'}];
+const personName=e=>{const p=PEOPLE.find(x=>x.email===e);return p?p.name:'someone'};
+const assignNames=()=>[...new Set([...Object.keys(AVATAR),...PEOPLE.map(p=>p.assign).filter(Boolean)])];
 /* pictures live in the studio_media table when live, so they stay private */
 let MEDIA={};
 const mediaSrc=n=>LIVE?(MEDIA[n]||''):CFG.media+n;
@@ -36,7 +40,8 @@ const KCOL={ref:'gray',idea:'purple',serie:'orange',strategy:'blue'};
 
 /* ---------- data ---------- */
 let D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};
-let AUTHED=false,EMAIL='',TAB='pipeline',Q='',BUSY=0;
+let AUTHED=false,EMAIL='',TAB='pipeline',Q='',BUSY=0,PREVTAB='pipeline';
+const ME=()=>LIVE?(EMAIL||'').toLowerCase():'mel@demo';
 const byId=new Map();
 function index(){byId.clear();D.pieces.forEach(p=>byId.set(p.id,{k:'piece',r:p}));D.refs.forEach(r=>byId.set(r.id,{k:'ref',r}))}
 const item=id=>byId.get(id);
@@ -58,8 +63,8 @@ const userSort=a=>{const r=new Map(CORD.map((id,i)=>[id,i]));const k=x=>r.has(x.
 const groupOrder=()=>{const g=GORD.filter(x=>PIPE.includes(x));return[...g,...PIPE.filter(x=>!g.includes(x))]};
 const LDEF=()=>({tab:'pipeline',shut:[],open:[],calm:thisMonth(),groups:[],cards:[]});
 const lkey=()=>'studio.layout.'+(LIVE?(EMAIL||'').toLowerCase():'demo');
-function layoutNow(){return{tab:TAB==='history'?'cal':TAB,shut:[...shut],open:[...open],calm:calM,groups:GORD,cards:CORD}}
-function applyLayout(L){L={...LDEF(),...(L||{})};TAB=['pipeline','board','refs','cal'].includes(L.tab)?L.tab:'pipeline';shut=new Set(L.shut||[]);open=new Set(L.open||[]);calM=Array.isArray(L.calm)&&L.calm.length===2?L.calm:thisMonth();GORD=L.groups||[];CORD=L.cards||[]}
+function layoutNow(){return{tab:TAB==='history'?'cal':TAB==='inbox'?PREVTAB:TAB,shut:[...shut],open:[...open],calm:calM,groups:GORD,cards:CORD}}
+function applyLayout(L){L={...LDEF(),...(L||{})};TAB=['pipeline','board','refs','cal'].includes(L.tab)?L.tab:'pipeline';PREVTAB=TAB;shut=new Set(L.shut||[]);open=new Set(L.open||[]);calM=Array.isArray(L.calm)&&L.calm.length===2?L.calm:thisMonth();GORD=L.groups||[];CORD=L.cards||[]}
 /* kept on this device only, per login: one device's changes never reach another */
 function saveLayout(){ls.set(lkey(),layoutNow())}
 function loadLayout(){const own=ls.get(lkey());if(own){applyLayout(own);return}
@@ -90,9 +95,11 @@ async function load(){
   const [pieces,refs,tree,prefs,rtags,posts,pplat]=await Promise.all(['pieces','refs','tree','prefs','rtags','posts','pplat'].map(get));
   let template=D.template;try{const{data}=await sb.from(T.meta).select('value').eq('key','piece_template').maybeSingle();if(data)template=data.value}catch(e){}
   D={pieces,refs,tree,prefs,rtags,posts,pplat,template};index();saveLocal();
+  try{const{data}=await sb.from('studio_members').select('email,display_name,assign_name');if(data&&data.length){PEOPLE=data.map(m=>({email:(m.email||'').toLowerCase(),name:m.display_name||m.email,assign:m.assign_name}));ls.set('studio.people',PEOPLE)}}catch(e){}
+  loadNotes();
   try{MEDIA=ls.get('studio.media')||{};const{data:names}=await sb.from(T.media).select('name');const miss=(names||[]).map(x=>x.name).filter(n=>!MEDIA[n]);
    if(miss.length){const{data}=await sb.from(T.media).select('name,data').in('name',miss);for(const r of data||[])MEDIA[r.name]=r.data;ls.set('studio.media',MEDIA)}}catch(e){}
- }catch(e){const c=ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};index()}toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
+ }catch(e){const c=ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};PEOPLE=ls.get('studio.people')||PEOPLE;index()}toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
  finally{BUSY--}
 }
 
@@ -124,11 +131,11 @@ const V=$('#v');
 let shut=new Set();
 function render(){
  if(REFUSED)return;
- document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
+ document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#bell').setAttribute('aria-pressed',TAB==='inbox');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
- if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else V.innerHTML=calendar();
+ if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else V.innerHTML=calendar();
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
 function pipeline(){
@@ -196,7 +203,7 @@ async function loadHist(more){
 }
 async function refresh(){
  const b=$('#refresh');if(b.classList.contains('spin'))return;b.classList.add('spin');
- try{if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){if(SHEET.classList.contains('on'))flushBody();for(let i=0;i<30&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));await load();render();if(CUR&&item(CUR))drawItem()}else render()}
+ try{if(TAB==='inbox'){await loadNotes();render()}else if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){if(SHEET.classList.contains('on'))flushBody();for(let i=0;i<30&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));await load();render();if(CUR&&item(CUR))drawItem()}else render()}
  finally{setTimeout(()=>b.classList.remove('spin'),300)}
 }
 function openHistory(){TAB='history';saveLayout();HIST=null;render();scrollTo(0,0);loadHist()}
@@ -282,14 +289,83 @@ function historyView(){
  return head+out+(HMORE?`<p><button class="btn" data-hmore>${HBUSY?'Loading…':'Show older changes'}</button></p>`:'')+foot();
 }
 
+
+/* ---------- notifications: @ tags of people ---------- */
+let NOTES=[],NBOX='in',PUSHPEND=false,REG=null,VKEY='';
+const unread=()=>NOTES.filter(n=>n.to_email===ME()&&!n.read_at).length;
+function setBadge(){const c=unread();const b=$('#bellc');if(b){b.hidden=!c;b.textContent=c>99?'99+':String(c)}$('#bell').setAttribute('aria-label',c?`Notifications, ${c} new`:'Notifications');try{if(navigator.setAppBadge){c?navigator.setAppBadge(c):navigator.clearAppBadge()}}catch(e){}}
+async function loadNotes(){
+ if(!LIVE){setBadge();return}
+ try{const{data,error}=await sb.from('studio_notifications').select('*').order('created_at',{ascending:false}).limit(300);if(error)throw error;const before=JSON.stringify(NOTES);NOTES=data||[];setBadge();if(TAB==='inbox'&&!SHEET.classList.contains('on')&&JSON.stringify(NOTES)!==before)render()}catch(e){}
+}
+async function markRead(f){
+ const ids=NOTES.filter(n=>n.to_email===ME()&&!n.read_at&&f(n)).map(n=>n.id);if(!ids.length)return;
+ const at=nowIso();NOTES.forEach(n=>{if(ids.includes(n.id))n.read_at=at});setBadge();if(TAB==='inbox'&&!SHEET.classList.contains('on'))render();
+ if(LIVE){try{await sb.from('studio_notifications').update({read_at:at}).in('id',ids)}catch(e){}}
+}
+/* send the tagged person's phone alert now, once the page is saved (otherwise it goes after 30 quiet seconds) */
+async function flushPush(){
+ if(!LIVE||!PUSHPEND)return;PUSHPEND=false;
+ for(let i=0;i<40&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));
+ try{await sb.functions.invoke('studio-push',{body:{action:'flush'}})}catch(e){}
+ loadNotes();
+}
+function openInbox(){if(TAB!=='inbox'&&TAB!=='history')PREVTAB=TAB;else if(TAB==='history')PREVTAB='cal';TAB='inbox';render();scrollTo(0,0);loadNotes()}
+function inboxView(){
+ const me=ME();const inn=NOTES.filter(n=>n.to_email===me),out=NOTES.filter(n=>n.from_email===me&&n.to_email!==me);
+ const list=NBOX==='out'?out:inn;const nu=unread();
+ const head=`<div class="bar"><h1>Notifications</h1><span class="sp"></span>${nu?'<button class="btn sm" data-nall>Mark all read</button>':''}</div>
+ <div class="seg"><button data-nbox="in" aria-pressed="${NBOX!=='out'}">For you${nu?` · ${nu} new`:''}</button><button data-nbox="out" aria-pressed="${NBOX==='out'}">Sent</button></div>
+ <div id="alerts" class="alerts"></div>`;
+ if(!list.length)return head+`<p class="mute">${NBOX==='out'?'People you tag show here.':'Nothing yet. When someone writes @ and your name in a page, it shows here.'}</p>`+foot();
+ let h='',day='';
+ for(const n of list){const d=hDay(n.created_at);if(d!==day){if(day)h+='</div>';h+=`<div class="sec">${esc(d)}</div><div class="nl">`;day=d}
+  const nmI=item(n.item_id)?nameOf(n.item_id):((n.item_name||'').trim()||'Untitled');
+  const who=NBOX==='out'?personName(n.to_email):(n.from_name||'Someone');
+  const t=new Date(n.created_at);const tm=isNaN(t)?'':t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  const isNew=NBOX!=='out'&&!n.read_at;
+  h+=`<button class="ne ${isNew?'new':''}" data-note="${n.id}"><span class="avtxt">${esc(who.slice(0,1).toUpperCase())}</span><span class="nb"><span class="nt">${NBOX==='out'?`You tagged <b>${esc(who)}</b> in <b>${esc(nmI)}</b>`:`<b>${esc(who)}</b> tagged you in <b>${esc(nmI)}</b>`}</span>${n.snippet?`<span class="ns">${esc(n.snippet)}</span>`:''}</span><span class="nm2">${isNew?'<i class="nd"></i>':NBOX==='out'&&n.read_at?'<span class="mute">Seen</span>':''}<span class="mute ht">${esc(tm)}</span></span></button>`}
+ return head+h+'</div>'+foot();
+}
+/* phone alerts (web push) */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const STANDALONE=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+const u8=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function pushKey(){if(VKEY)return VKEY;const{data,error}=await sb.functions.invoke('studio-push',{body:{action:'key'}});if(error||!data||!data.public_key)throw new Error('key');VKEY=data.public_key;return VKEY}
+async function getReg(){if(REG)return REG;if(!('serviceWorker' in navigator))return null;try{REG=await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),3000))])}catch(e){}return REG}
+async function currentSub(){const r=await getReg();try{return r&&r.pushManager?await r.pushManager.getSubscription():null}catch(e){return null}}
+async function saveSub(sub){const j=sub.toJSON();const{data,error}=await sb.functions.invoke('studio-push',{body:{action:'subscribe',sub:{endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth}}});if(error||!data||!data.ok)throw new Error('save')}
+async function drawAlerts(){
+ const put=h=>{const b=$('#alerts');if(b)b.innerHTML=h};
+ if(!LIVE){put('<span>Phone alerts work in the live app.</span>');return}
+ const r=await getReg();
+ if(!r||!('PushManager' in window)){put(`<span>${IOS&&!STANDALONE?'Phone alerts: on iPhone, add Studio to your Home Screen first (Share, then Add to Home Screen). Open it from there and turn alerts on here.':'This browser can’t show alerts. Use the app from your Home Screen, or Chrome or Safari.'}</span>`);return}
+ if(window.Notification&&Notification.permission==='denied'){put('<span>Alerts are blocked for Studio. Allow them in this device’s notification settings, then come back here.</span>');return}
+ const sub=await currentSub();
+ if(sub){try{await saveSub(sub)}catch(e){}put('<span>Phone alerts are on for this device.</span><span class="sp"></span><button class="btn sm" id="a_test">Send a test</button><button class="btn sm" id="a_off">Turn off</button>')}
+ else{put('<span>Get an alert on this device when someone tags you.</span><span class="sp"></span><button class="btn sm pri" id="a_on">Turn on alerts</button>');pushKey().catch(()=>{})}
+}
+async function alertsOn(btn){
+ btn.disabled=true;
+ try{const k=await pushKey();const r=await getReg();if(window.Notification&&Notification.permission!=='granted'){const p=await Notification.requestPermission();if(p!=='granted')throw new Error('denied')}
+  const sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k)});await saveSub(sub);toast('Alerts are on for this device')}
+ catch(e){toast(window.Notification&&Notification.permission==='denied'?'Alerts were not allowed':'Couldn’t turn alerts on. Try again.')}
+ drawAlerts();
+}
+async function alertsTest(btn){btn.disabled=true;btn.textContent='Sending…';
+ const{data,error}=await sb.functions.invoke('studio-push',{body:{action:'test'}});
+ toast(error||!data?'Couldn’t send the test. Try again.':data.sent?'Test sent. It should show in a few seconds.':'No device got the test. Turn alerts off and on again.');
+ btn.disabled=false;btn.textContent='Send a test'}
+async function alertsOff(quiet){if(!LIVE)return;const sub=await currentSub();if(sub){const ep=sub.endpoint;try{await sub.unsubscribe()}catch(e){}try{await sb.functions.invoke('studio-push',{body:{action:'unsubscribe',endpoint:ep}})}catch(e){}}if(!quiet){toast('Alerts are off for this device');drawAlerts()}}
+
 /* ---------- item page ---------- */
 const SH=$('#sh'),SHEET=$('#sheet');let CUR=null,stack=[];
 function openItem(id,push=true){
  if(!item(id)){toast('That item no longer exists.');return}
- if(push&&CUR&&CUR!==id)stack.push(CUR);CUR=id;SHEET.classList.add('on');document.body.style.overflow='hidden';drawItem();SH.scrollTop=0;
+ if(push&&CUR&&CUR!==id)stack.push(CUR);CUR=id;markRead(n=>n.item_id===id);SHEET.classList.add('on');document.body.style.overflow='hidden';drawItem();SH.scrollTop=0;
 }
-function closeSheet(){flushBody();SHEET.classList.remove('on');document.body.style.overflow='';CUR=null;stack=[];closePop();render()}
-function back(){flushBody();const p=stack.pop();if(p&&item(p)){CUR=p;drawItem();SH.scrollTop=0}else closeSheet()}
+function closeSheet(){flushBody();flushPush();SHEET.classList.remove('on');document.body.style.overflow='';CUR=null;stack=[];closePop();render()}
+function back(){flushBody();flushPush();const p=stack.pop();if(p&&item(p)){CUR=p;drawItem();SH.scrollTop=0}else closeSheet()}
 function multiRow(label,field,opts,colors,r,kind){
  const v=r[field]||[];
  return `<div class="pl">${label}</div><div class="pv">${v.map(x=>`<span class="chip k-${colors[x]||'gray'}">${esc(x)}<button class="x" data-unset="${field}" data-val="${esc(x)}" aria-label="Remove">×</button></span>`).join('')}<button class="add" data-multi="${field}">${v.length?'+':'Add'}</button></div>`;
@@ -307,7 +383,7 @@ function drawItem(){
   props+=linkRow('Ref',pieceRefs(r.id),'pref');
   props+=multiRow('Rating','rating',RATINGS,RCOL,r);
   props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
-  props+=multiRow('Assigned','assigned',Object.keys(AVATAR),{},r);
+  props+=multiRow('Assigned','assigned',assignNames(),{},r);
   props+=`<div class="pl">Posting goal</div><div class="pv"><input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}"></div>`;
   props+=`<div class="pl">Link for post</div><div class="pv"><input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Empty">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗</a>`:''}</div>`;
  }else{
@@ -316,7 +392,7 @@ function drawItem(){
   props+=multiRow('Rating','rating',RATINGS,RCOL,r);
   if((r.status||[]).length)props+=multiRow('Status','status',STATUSES,SCOL,r);
   if((r.post_period||[]).length)props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
-  if((r.assigned||[]).length)props+=multiRow('Assigned','assigned',Object.keys(AVATAR),{},r);
+  if((r.assigned||[]).length)props+=multiRow('Assigned','assigned',assignNames(),{},r);
   props+=linkRow('Tags',tagsOf(r.id),'rtag');
  }
  props+=`<div class="pl">Notes</div><div class="pv"><textarea data-f="notes" rows="1" placeholder="Empty">${esc(r.notes||'')}</textarea></div>`;
@@ -354,6 +430,7 @@ function prepBody(html){
  const t=document.createElement('template');t.innerHTML=html;
  t.content.querySelectorAll('script,style,iframe,object,embed').forEach(n=>n.remove());
  t.content.querySelectorAll('*').forEach(n=>{for(const a of[...n.attributes])if(/^on/i.test(a.name)||(/^(href|src)$/i.test(a.name)&&/^\s*javascript:/i.test(a.value)))n.removeAttribute(a.name)});
+ t.content.querySelectorAll('a.mention[data-user]').forEach(a=>{const e=(a.dataset.user||'').toLowerCase();a.textContent='@'+personName(e);a.removeAttribute('href');a.setAttribute('contenteditable','false');a.classList.add('user');a.classList.toggle('me',e===ME())});
  t.content.querySelectorAll('a.mention[data-id]').forEach(a=>{const id=a.dataset.id;a.textContent='@'+(item(id)?nameOf(id):'deleted');a.setAttribute('contenteditable','false');a.classList.toggle('ref',!!item(id)&&item(id).k==='ref')});
  if(LIVE)t.content.querySelectorAll('img[src^="media/"]').forEach(n=>{const k=n.getAttribute('src').slice(6);n.dataset.media=k;n.setAttribute('src',MEDIA[k]||'')});
  if(CFG.media!=='media/')t.content.querySelectorAll('img[src^="media/"],a[href^="media/"]').forEach(n=>{const k=n.tagName==='IMG'?'src':'href';n.setAttribute(k,CFG.media+n.getAttribute(k).slice(6))});
@@ -361,14 +438,14 @@ function prepBody(html){
 }
 function serialBody(el){
  const t=document.createElement('template');t.innerHTML=el.innerHTML;
- t.content.querySelectorAll('a.mention').forEach(a=>{a.removeAttribute('contenteditable')});
+ t.content.querySelectorAll('a.mention').forEach(a=>{a.removeAttribute('contenteditable');a.classList.remove('me')});
  t.content.querySelectorAll('img[data-media]').forEach(n=>{n.setAttribute('src','media/'+n.dataset.media);n.removeAttribute('data-media')});
  if(CFG.media!=='media/')t.content.querySelectorAll('img,a').forEach(n=>{const k=n.tagName==='IMG'?'src':'href';const v=n.getAttribute(k);if(v&&v.startsWith(CFG.media))n.setAttribute(k,'media/'+v.slice(CFG.media.length))});
  let h=t.innerHTML;if(h==='<br>'||h==='<p><br></p>')h='';return h;
 }
 let bodyDirty=false;
 const saveBody=debounce(()=>flushBody(),900);
-function flushBody(){if(!bodyDirty||!CUR)return;bodyDirty=false;const d=$('#doc');const x=item(CUR);if(!d||!x)return;const h=serialBody(d);if(h!==x.r.body_html)put(x.k==='piece'?'pieces':'refs',{id:CUR,body_html:h})}
+function flushBody(){if(!bodyDirty||!CUR)return;bodyDirty=false;const d=$('#doc');const x=item(CUR);if(!d||!x)return;const h=serialBody(d);if(h.includes('data-user='))PUSHPEND=true;if(h!==x.r.body_html)put(x.k==='piece'?'pieces':'refs',{id:CUR,body_html:h})}
 const saveTitle=debounce(()=>{const e=$('#ttl');const x=item(CUR);if(!e||!x)return;const v=e.textContent.replace(/\n/g,' ');if(v!==x.r.name)put(x.k==='piece'?'pieces':'refs',{id:CUR,name:v})},600);
 
 /* ---------- popovers ---------- */
@@ -376,7 +453,7 @@ const POP=$('#pop');let popState=null;
 function closePop(){POP.hidden=true;POP.innerHTML='';popState=null}
 function placePop(rect){POP.hidden=false;const w=POP.offsetWidth,h=POP.offsetHeight;let x=Math.min(rect.left,innerWidth-w-8),y=rect.bottom+6;if(y+h>innerHeight-8)y=Math.max(8,rect.top-h-6);POP.style.left=Math.max(8,x)+'px';POP.style.top=y+'px'}
 function multiPop(field,anchor){
- const x=item(CUR);const opts={status:STATUSES,rating:RATINGS,post_period:PERIODS,assigned:[...new Set([...Object.keys(AVATAR),...D.pieces.flatMap(p=>p.assigned||[])])]}[field];
+ const x=item(CUR);const opts={status:STATUSES,rating:RATINGS,post_period:PERIODS,assigned:[...new Set([...assignNames(),...D.pieces.flatMap(p=>p.assigned||[])])]}[field];
  const cols={status:SCOL,rating:RCOL,post_period:PCOL,assigned:{}}[field];
  const draw=()=>{const v=item(CUR).r[field]||[];POP.innerHTML=opts.map(o=>`<button class="opt" data-tg="${esc(o)}"><span class="ck">${v.includes(o)?'✓':''}</span>${chip(o,cols[o])}</button>`).join('')};
  popState={type:'multi',field,draw};draw();placePop(anchor.getBoundingClientRect());
@@ -385,16 +462,17 @@ function toggleMulti(field,val){const x=item(CUR);const v=[...(x.r[field]||[])];
 function searchItems(q,kinds,only){
  q=(q||'').toLowerCase().trim();const out=[];
  const add=(id,k)=>{if(only&&!only.has(id))return;const n=nameOf(id);if(!q||n.toLowerCase().includes(q))out.push({id,k,n,path:k==='piece'?pieceParents(id).map(nameOf).join(', '):pathOf(id).join(' › ')})};
+ if(kinds.includes('user'))PEOPLE.forEach(p=>{if(!q||p.name.toLowerCase().includes(q)||(p.assign||'').toLowerCase().includes(q))out.push({id:p.email,k:'user',n:p.name,path:p.email===ME()?'You':''})});
  if(kinds.includes('ref'))D.refs.forEach(r=>add(r.id,'ref'));
  if(kinds.includes('piece'))D.pieces.forEach(p=>add(p.id,'piece'));
- out.sort((a,b)=>{const as=a.n.toLowerCase().startsWith(q)?0:1,bs=b.n.toLowerCase().startsWith(q)?0:1;return as-bs||a.n.localeCompare(b.n)});
+ out.sort((a,b)=>{const u=(b.k==='user')-(a.k==='user');const as=a.n.toLowerCase().startsWith(q)?0:1,bs=b.n.toLowerCase().startsWith(q)?0:1;return u||as-bs||a.n.localeCompare(b.n)});
  return out.slice(0,60);
 }
 function pickPop(anchorRect,kinds,onPick,opts={}){
  popState={type:'pick',kinds,onPick,hi:0,list:[],opts};
  POP.innerHTML=`${opts.noInput?'':'<input class="q" id="pq" placeholder="Search" autocomplete="off">'}<div id="pl"></div>`;
  const draw=q=>{const l=searchItems(q,kinds,opts.only);popState.list=l;popState.hi=Math.min(popState.hi,Math.max(0,l.length-1));
-  let h=l.map((o,i)=>`<button class="opt ${i===popState.hi?'hi':''}" data-pk="${i}">${o.k==='piece'?chip('Piece','acc'):chip(KINDLBL[item(o.id).r.kind]||'Ref',KCOL[item(o.id).r.kind])}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.n)}</span><small>${esc(o.path)}</small></button>`).join('');
+  let h=l.map((o,i)=>`<button class="opt ${i===popState.hi?'hi':''}" data-pk="${i}">${o.k==='user'?chip('Person','teal'):o.k==='piece'?chip('Piece','acc'):chip(KINDLBL[item(o.id).r.kind]||'Ref',KCOL[item(o.id).r.kind])}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.n)}</span><small>${esc(o.path)}</small></button>`).join('');
   if(opts.create&&q&&q.trim())h+=`<button class="opt" data-pkn="1"><span class="ck">+</span>New ${opts.create==='piece'?'piece':'entry'} “${esc(q.trim())}”</button>`;
   $('#pl').innerHTML=h||'<div class="oph">No match</div>'};
  popState.draw=draw;draw(opts.q||'');placePop(anchorRect);const i=$('#pq');if(i)i.focus();
@@ -496,10 +574,11 @@ function atCheck(){
  const q=m[2];const r=document.createRange();r.setStart(n,sel.anchorOffset-q.length-1);r.setEnd(n,sel.anchorOffset);atRange=r;
  const rect=sel.getRangeAt(0).getBoundingClientRect();const box=rect.width||rect.height?rect:n.parentElement.getBoundingClientRect();
  if(popState&&popState.at){popState.draw(q);return}
- pickPop(box,['piece','ref'],o=>insertMention(o.id),{noInput:true,q,create:'piece'});popState.at=true;
+ pickPop(box,['user','piece','ref'],o=>insertMention(o.id,o.k),{noInput:true,q,create:'piece'});popState.at=true;
 }
-function insertMention(id){
+function insertMention(id,kind){
  const d=$('#doc');if(!atRange||!d)return;d.focus();const sel=getSelection();sel.removeAllRanges();sel.addRange(atRange);
+ if(kind==='user'){document.execCommand('insertHTML',false,`<a class="mention user${id===ME()?' me':''}" data-user="${esc(id)}" contenteditable="false">@${esc(personName(id))}</a>&nbsp;`);atRange=null;closePop();bodyDirty=true;PUSHPEND=true;saveBody();return}
  const k=item(id).k;
  document.execCommand('insertHTML',false,`<a class="mention${k==='ref'?' ref':''}" href="#${k}/${id}" data-id="${id}" data-k="${k}" contenteditable="false">@${esc(nameOf(id))}</a>&nbsp;`);
  atRange=null;closePop();bodyDirty=true;saveBody();
@@ -507,8 +586,9 @@ function insertMention(id){
 
 /* ---------- events ---------- */
 document.getElementById('refresh').addEventListener('click',refresh);
+document.getElementById('bell').addEventListener('click',()=>{if(TAB==='inbox'){TAB=PREVTAB;saveLayout();render();return}openInbox()});
 document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
-document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;saveLayout();render();scrollTo(0,0)});
+document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;PREVTAB=TAB;saveLayout();render();scrollTo(0,0)});
 V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
 document.addEventListener('click',async e=>{
  const t=e.target;
@@ -522,7 +602,7 @@ document.addEventListener('click',async e=>{
   return;
  }
  const doc=t.closest('#doc');
- if(doc){const a=t.closest('a');if(a){e.preventDefault();if(a.classList.contains('mention')&&a.dataset.id){flushBody();openItem(a.dataset.id)}else if(a.getAttribute('href'))linkBubble(a)}return}
+ if(doc){const a=t.closest('a');if(a){e.preventDefault();if(a.dataset.user)return;if(a.classList.contains('mention')&&a.dataset.id){flushBody();openItem(a.dataset.id)}else if(a.getAttribute('href'))linkBubble(a)}return}
  if(t.closest('#bk')){back();return}
  if(t.closest('#cls')){closeSheet();return}
  if(t===SHEET){closeSheet();return}
@@ -549,6 +629,12 @@ document.addEventListener('click',async e=>{
  if(t.closest('#reset')){const snap=JSON.stringify(D);D=JSON.parse(JSON.stringify(window.STUDIO_SEED));index();saveLocal();render();toast('Back to the Notion copy',()=>{D=JSON.parse(snap);index();saveLocal();render()});return}
  if(t.closest('[data-hrefresh]')){HIST=null;render();loadHist();return}
  if(t.closest('[data-hmore]')){loadHist(true);render();return}
+ const nt=t.closest('[data-note]');if(nt){const n=NOTES.find(x=>x.id===nt.dataset.note);if(n){if(n.to_email===ME())markRead(x=>x.id===n.id);if(item(n.item_id))openItem(n.item_id,false);else toast('That item no longer exists.')}return}
+ const nb=t.closest('[data-nbox]');if(nb){NBOX=nb.dataset.nbox;render();return}
+ if(t.closest('[data-nall]')){markRead(()=>true);return}
+ if(t.closest('#a_on')){alertsOn(t.closest('#a_on'));return}
+ if(t.closest('#a_test')){alertsTest(t.closest('#a_test'));return}
+ if(t.closest('#a_off')){alertsOff();return}
  if(t.closest('#out')){signOut();return}
 });
 function drawItemKeepPop(){const keep=popState;const html=POP.innerHTML;const st=POP.style.cssText;drawItem();popState=keep;POP.innerHTML=html;POP.style.cssText=st;POP.hidden=false;if(keep&&keep.draw)keep.draw()}
@@ -567,7 +653,7 @@ SH.addEventListener('keydown',e=>{
  if(e.target.id==='ttl'&&e.key==='Enter'){e.preventDefault();$('#doc').focus();return}
  if(e.target.id==='doc'&&popState&&popState.at){
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();popState.hi=Math.max(0,Math.min(popState.list.length-1,popState.hi+(e.key==='ArrowDown'?1:-1)));popState.draw(atRange?atRange.toString().slice(1):'');return}
-  if(e.key==='Enter'||e.key==='Tab'){const o=popState.list[popState.hi];if(o){e.preventDefault();insertMention(o.id)}return}
+  if(e.key==='Enter'||e.key==='Tab'){const o=popState.list[popState.hi];if(o){e.preventDefault();insertMention(o.id,o.k)}return}
   if(e.key==='Escape'){e.preventDefault();closePop();return}
  }
  if(e.target.id==='doc'&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();linkPop()}
@@ -672,7 +758,7 @@ function showRefused(email){
 async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;
  if(!(await allowed('studio'))){REFUSED=true;AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}showRefused(s.user.email);return}
  REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
-async function signOut(){closeSheet();try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
+async function signOut(){closeSheet();await alertsOff(true);try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';NOTES=[];setBadge();applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
  if(!LIVE){
@@ -684,10 +770,14 @@ async function boot(){
  sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&!REFUSED&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
  setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
+ setInterval(()=>{if(document.visibilityState==='visible'&&AUTHED)loadNotes()},20000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushBody();flushPush()}});
+ addEventListener('hashchange',()=>{if(AUTHED)routeHash()});
  if(LIVE&&'serviceWorker' in navigator){
   const had=!!navigator.serviceWorker.controller;let reloaded=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloaded){reloaded=true;location.reload()}});
-  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})})}).catch(()=>{});
+  navigator.serviceWorker.addEventListener('message',e=>{const d=e.data||{};if(d.open&&AUTHED){const m=String(d.open).match(/#(piece|ref)\/([0-9a-f-]{36})/);if(m){loadNotes();if(item(m[2]))openItem(m[2],false)}}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{REG=reg;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})})}).catch(()=>{});
  }
 }
 addEventListener('beforeunload',()=>flushBody());
