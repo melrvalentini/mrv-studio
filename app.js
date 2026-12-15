@@ -64,7 +64,7 @@ const groupOrder=()=>{const g=GORD.filter(x=>PIPE.includes(x));return[...g,...PI
 const LDEF=()=>({tab:'pipeline',shut:[],open:[],calm:thisMonth(),groups:[],cards:[]});
 const lkey=()=>'studio.layout.'+(LIVE?(EMAIL||'').toLowerCase():'demo');
 function layoutNow(){return{tab:TAB==='history'?'cal':TAB==='inbox'?PREVTAB:TAB,shut:[...shut],open:[...open],calm:calM,groups:GORD,cards:CORD}}
-function applyLayout(L){L={...LDEF(),...(L||{})};TAB=['pipeline','board','refs','cal'].includes(L.tab)?L.tab:'pipeline';PREVTAB=TAB;shut=new Set(L.shut||[]);open=new Set(L.open||[]);calM=Array.isArray(L.calm)&&L.calm.length===2?L.calm:thisMonth();GORD=L.groups||[];CORD=L.cards||[]}
+function applyLayout(L){L={...LDEF(),...(L||{})};TAB=['pipeline','board','refs','cal','dash'].includes(L.tab)?L.tab:'pipeline';PREVTAB=TAB;shut=new Set(L.shut||[]);open=new Set(L.open||[]);calM=Array.isArray(L.calm)&&L.calm.length===2?L.calm:thisMonth();GORD=L.groups||[];CORD=L.cards||[]}
 /* kept on this device only, per login: one device's changes never reach another */
 function saveLayout(){ls.set(lkey(),layoutNow())}
 function loadLayout(){const own=ls.get(lkey());if(own){applyLayout(own);return}
@@ -94,7 +94,8 @@ async function load(){
   const get=async t=>{let out=[],from=0;for(;;){const{data,error}=await sb.from(T[t]).select('*').range(from,from+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break;from+=1000}return out};
   const [pieces,refs,tree,prefs,rtags,posts,pplat]=await Promise.all(['pieces','refs','tree','prefs','rtags','posts','pplat'].map(get));
   let template=D.template;try{const{data}=await sb.from(T.meta).select('value').eq('key','piece_template').maybeSingle();if(data)template=data.value}catch(e){}
-  D={pieces,refs,tree,prefs,rtags,posts,pplat,template};index();saveLocal();
+  let plan=D.plan||null;try{const{data}=await sb.from(T.meta).select('value').eq('key','dash_plan').maybeSingle();plan=data?JSON.parse(data.value):null}catch(e){}
+  D={pieces,refs,tree,prefs,rtags,posts,pplat,template,plan};index();saveLocal();
   try{const{data}=await sb.from('studio_members').select('email,display_name,assign_name');if(data&&data.length){PEOPLE=data.map(m=>({email:(m.email||'').toLowerCase(),name:m.display_name||m.email,assign:m.assign_name}));ls.set('studio.people',PEOPLE)}}catch(e){}
   loadNotes();
   try{MEDIA=ls.get('studio.media')||{};const{data:names}=await sb.from(T.media).select('name');const miss=(names||[]).map(x=>x.name).filter(n=>!MEDIA[n]);
@@ -129,13 +130,87 @@ const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 
 /* ---------- views ---------- */
 const V=$('#v');
 let shut=new Set();
+/* ---------- dashboard: the launch content plan, filled from the pieces ---------- */
+/* the plan's numbers live in studio_meta (key dash_plan), not in this public code */
+const DB_ON=['Prep / Mel working on','Ready for shoot/ Tom','Editing/ Tom','Ready to Queue Post','Queued to Post','Posted'];
+const dbStage=p=>{const s=p.status||[];if(s.includes('Dead')||!s.some(x=>DB_ON.includes(x)))return null;
+ if(s.some(x=>x==='Posted'||x==='Queued to Post'||x==='Ready to Queue Post'))return'ready';if(s.includes('Editing/ Tom'))return'making';return'tomake'};
+const dbFmts=p=>pieceRefs(p.id).map(id=>item(id).r).filter(r=>r.kind==='ref').map(r=>(r.name||'').trim().toLowerCase());
+const DB_FMT=['short','video','picture','story','text','audio','carousel','website'];
+function dbPieces(){
+ const out=[];
+ for(const p of D.pieces){const st=dbStage(p);if(!st)continue;const f=dbFmts(p);const nm=(p.name||'').trim().toLowerCase();
+  let kind=f.includes('carousel')?'carousel':f.includes('short')||f.includes('video')?'short':null;
+  if(kind==='short'&&/^pre-?\s?pop\b/.test(nm))kind='prepop';else if(kind==='short'&&/^pop\b/.test(nm))kind='pop';
+  const r=p.rating||[];const acct=r.includes('Main')?'brand':r.includes('Perso')?'perso':'open';
+  out.push({id:p.id,name:(p.name||'').trim()||'Untitled',st,kind,acct,noFmt:!f.some(x=>DB_FMT.includes(x))})}
+ return out;
+}
+const dbRank={ready:0,making:1,tomake:2};
+function dbSq(x,ph,st){st=st||(x?x.st:'tomake');const t=x?` title="${esc(x.name)}" data-open="${x.id}"`:'';return `<span class="dbsq ${ph} ${st}"${t}></span>`}
+function dbRow(label,list,a,b){list=list.slice().sort((x,y)=>dbRank[x.st]-dbRank[y.st]);const n=a+b;const made=list.filter(x=>x.st!=='tomake').length;const done=made>=n;
+ let sq='';for(let k=0;k<n;k++)sq+=dbSq(list[k],k<a?'pre':'launch');
+ const ph=a===0?'launch':'pre';
+ return `<div class="dbrow"><div class="dbl">${esc(label)}</div><div class="dbsqs">${sq}</div><div class="dbn${done?' done '+ph:''}">${made} of ${n}</div></div>`}
+function dbOpenRow(label,list){list=list.slice().sort((x,y)=>dbRank[x.st]-dbRank[y.st]);return `<div class="dbrow"><div class="dbl">${esc(label)}</div><div class="dbsqs">${list.map(x=>dbSq(x,'open')).join('')}</div><div class="dbn">${list.length}</div></div>`}
+function dashView(){
+ const c=D.plan;if(!c||!c.start)return `<div class="empty">No content plan yet.</div>`;
+ const DAY=864e5,base=Date.parse(c.start);
+ const day=d=>new Date(d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+ const brandPre=c.brandShorts+c.brandCars+c.prePops,persoPre=c.persoShorts+c.persoCars,preTotal=brandPre+persoPre;
+ const launchTotal=c.pops+c.xBrandShorts+c.xBrandCars+c.xPersoShorts,G=preTotal+launchTotal;
+ const pw=Math.ceil((c.brandShorts+c.brandCars)/c.brandWeek),bankEnd=base+c.bankWeeks*7*DAY,meet=base+2*7*DAY,launch=bankEnd+pw*7*DAY;
+ const P=dbPieces(),A=P.filter(x=>x.kind);
+ const made=A.filter(x=>x.st!=='tomake').length,ready=A.filter(x=>x.st==='ready').length,tom=A.filter(x=>x.st==='making').length;
+ const pick=(a,k)=>A.filter(x=>x.acct===a&&x.kind===k);
+ const cnt=a=>A.filter(x=>x.acct===a&&x.st!=='tomake').length;
+ const placedReady=A.filter(x=>x.acct!=='open'&&x.st==='ready').length;
+ const open=A.filter(x=>x.acct==='open'&&x.st!=='tomake'&&(x.kind==='short'||x.kind==='carousel'));
+ const persoNoFmt=P.filter(x=>x.acct==='perso'&&x.noFmt&&x.st==='tomake').length;
+ const one=x=>x.toFixed(1).replace('.0','');
+ const phase=(w,name,what,when,cls)=>`<div class="dbph ${cls}" style="flex:${w} 1 0"><b>${name}</b><div>${what}</div><div class="mute">${when}</div></div>`;
+ const wk=(cls,label,sub,strong)=>`<div class="dbwk ${cls}${strong?' strong':''}">${label}<div>${sub}</div></div>`;
+ const key=`<div class="dbkey"><span>${dbSq(null,'open','ready')}Ready to Queue Post</span><span>${dbSq(null,'open','making')}Making</span><span>${dbSq(null,'open','tomake')}To make</span></div>`;
+ return `<div class="dash">
+ <div class="dbt">${c.bankWeeks} weeks → PRE-LAUNCH ${pw} weeks → LAUNCH</div>
+ <div class="mute">Bank of ${G} pieces, ready ${day(bankEnd)}. Launch ${day(launch)}.</div>
+ <div class="dbphs">${phase(c.bankWeeks,'Make the bank',`${G} pieces`,`${day(base)} → ${day(bankEnd)}`,'bank')}${phase(pw,'Pre-launch',`${preTotal} pieces: ${brandPre} brand + ${persoPre} personal`,`${day(bankEnd)} → ${day(launch)}`,'pre')}${phase(1.6,'LAUNCH',`${launchTotal} pieces`,day(launch),'launch')}</div>
+ <div class="dbphs wks"><div style="flex:${c.bankWeeks} 1 0">${Array.from({length:c.bankWeeks},(_,k)=>wk('bank','W'+(k+1),k===1?'meeting':'make',k===1)).join('')}</div><div style="flex:${pw} 1 0">${Array.from({length:pw},(_,k)=>wk(k===pw-1?'pre deep':'pre','W'+(k+1),k===pw-1?'pre-pops':`${c.brandWeek} + ${c.persoWeek}`)).join('')}</div><div style="flex:1.6 1 0">${wk('launch','W1',`${c.pops} pops`)}</div></div>
+ <div class="dbinfo"><span>Check-in meeting: ${day(meet)}</span><span>Each pre-launch week: ${c.brandWeek} brand + ${c.persoWeek} personal</span><span>Keep making ${c.makeWeek} a week while posting</span><span>Pre-pops and pops 3 days apart</span><span>Stories: ${c.stories} a week, not counted</span></div>
+ <div class="dbtiles">
+  <div class="dbtile"><div class="lb">Made</div><div class="big">${made} of ${G}</div><div class="lb">${ready} ready · ${tom} with Tom</div></div>
+  <div class="dbtile pre"><div class="lb">Posting</div><div class="lb sp6">Brand</div><div class="mid">2 + 1</div><div class="lb sp6">Perso</div><div class="mid nw">1 <small>(alternate)</small></div></div>
+  <div class="dbsplit"><div class="dbtile pre"><div class="lb">Pre-launch</div><div class="mid2">${preTotal}</div></div><div class="dbtile launch"><div class="lb">Launch</div><div class="mid2">${launchTotal}</div></div></div>
+  <div class="dbtile"><div class="lb">Buffer</div><div class="big">${one(G/(c.brandWeek+c.persoWeek))} weeks</div><div class="lb">${G} ÷ ${c.brandWeek+c.persoWeek} posts a week</div></div>
+ </div>
+ <div class="dbnote">Made = ready, or filmed and being edited by Tom.</div>
+ <div class="dbh">Bank: ${G} pieces · ${preTotal} pre-launch + ${launchTotal} launch</div>
+ <div class="dbready">${placedReady} of ${G} ready to queue post</div>
+ ${key}
+ <div class="dbs">Brand · ${cnt('brand')} of ${brandPre+c.pops+c.xBrandShorts+c.xBrandCars}</div>
+ ${dbRow('Shorts',pick('brand','short'),c.brandShorts,c.xBrandShorts)}
+ ${dbRow('Carousels',pick('brand','carousel'),c.brandCars,c.xBrandCars)}
+ ${dbRow('Pre-pops',pick('brand','prepop'),c.prePops,0)}
+ ${dbRow('Pops',pick('brand','pop'),0,c.pops)}
+ <div class="dbnote">Green squares are extra, for launch. Shorts and carousels count the same: a week can be 2 + 1 or 1 + 2.</div>
+ <div class="dbs">Personal · ${cnt('perso')} of ${persoPre+c.xPersoShorts}</div>
+ ${dbRow('Shorts',pick('perso','short'),c.persoShorts,c.xPersoShorts)}
+ ${dbRow('Carousels',pick('perso','carousel'),c.persoCars,0)}
+ <div class="dbnote">1 a week for ${pw} weeks. Whole bank: ${c.brandShorts+c.xBrandShorts+c.prePops+c.pops+c.persoShorts+c.xPersoShorts} videos + ${c.brandCars+c.xBrandCars+c.persoCars} carousels.${persoNoFmt?` ${persoNoFmt} more personal piece${persoNoFmt>1?'s':''} in prep ${persoNoFmt>1?'have':'has'} no format yet.`:''}</div>
+ <div class="dbs">Waiting to place · ${open.length} made, not extra</div>
+ ${open.filter(x=>x.kind==='short').length?dbOpenRow('Shorts',open.filter(x=>x.kind==='short')):''}
+ ${open.filter(x=>x.kind==='carousel').length?dbOpenRow('Carousels',open.filter(x=>x.kind==='carousel')):''}
+ <div class="dbnote">Not on top of the bank: each one fills an empty square once you tag it brand or personal in Studio. Hover a square to see the piece.</div>
+ </div>`;
+}
+
 function render(){
  if(REFUSED)return;
  document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#bell').setAttribute('aria-pressed',TAB==='inbox');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
- if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else V.innerHTML=calendar();
+ if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else if(TAB==='dash')V.innerHTML=dashView();else V.innerHTML=calendar();
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
 function pipeline(){

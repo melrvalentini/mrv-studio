@@ -6,6 +6,7 @@ Content planning for VALENTINI: pieces, references and posting dates. It replace
 - **Board**: status columns. Drag a card to change its status.
 - **Reference**: the nested tree of ideas, series, strategy and references.
 - **Calendar**: posting dates and goal dates.
+- **Dashboard**: the launch content plan. Squares fill from the pieces (brand or personal by Main/Perso, format by the Short or Carousel reference). The plan's numbers are kept in `studio_meta` (key `dash_plan`), not in this public code.
 
 Each card opens a page with its properties and a text editor (headings, lists, links, `@` links to other items).
 

@@ -255,3 +255,50 @@ body.out #hist,body.out #refresh,body.out #bell,#hist[hidden]{display:none}
  .tb{top:54px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* dashboard */
+.dash{--dbpre:#4a86e8;--dblaunch:#3fb950;max-width:1100px}
+.dash .pre{--c:var(--dbpre)}.dash .launch{--c:var(--dblaunch)}.dash .open{--c:var(--mute)}.dash .bank{--c:var(--edge)}
+.dbt{font-size:22px;font-weight:700;letter-spacing:.2px;margin-top:4px}
+.dbphs{display:flex;gap:6px;margin-top:14px}
+.dbphs.wks{margin-top:6px}
+.dbphs.wks>div{display:flex;gap:3px}
+.dbph{border-top:3px solid var(--c);padding-top:6px;font-size:13px}
+.dbph b{display:block;font-size:15px;color:var(--c)}
+.dbph.bank b{color:var(--ink)}
+.dbwk{flex:1 1 0;background:color-mix(in srgb,var(--c) 18%,transparent);border-radius:5px;padding:7px 2px;text-align:center;font-size:12px;font-weight:600;border:1.5px solid transparent;overflow:hidden}
+.dbwk.bank{background:var(--soft)}
+.dbwk.deep{background:color-mix(in srgb,var(--c) 42%,transparent)}
+.dbwk.launch{background:color-mix(in srgb,var(--c) 45%,transparent)}
+.dbwk.strong{border-color:var(--dbpre)}
+.dbwk div{font-weight:400;font-size:11px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dbwk.deep div,.dbwk.launch div{color:var(--ink)}
+.dbinfo{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.dbtiles{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.dbtile{flex:1 1 150px;border-radius:10px;padding:12px 14px;background:var(--soft)}
+.dbtile.pre,.dbtile.launch{background:color-mix(in srgb,var(--c) 16%,transparent)}
+.dbtile .lb{font-size:13px;color:var(--mute)}
+.dbtile .sp6{margin-top:6px}
+.dbtile .big{font-size:30px;font-weight:600;margin:4px 0 2px;line-height:1.2}
+.dbtile .mid{font-size:24px;font-weight:600;color:var(--c);line-height:1.2}
+.dbtile .mid small{font-size:15px}
+.dbtile .mid2{font-size:28px;font-weight:600;color:var(--c);line-height:1.2}
+.dbtile .nw{white-space:nowrap}
+.dbsplit{flex:1 1 150px;display:flex;flex-direction:column;gap:4px}
+.dbsplit .dbtile{flex:1 1 0;padding:8px 14px}
+.dbnote{font-size:12px;color:var(--mute);margin-top:6px}
+.dbh{font-size:16px;font-weight:600;margin:24px 0 6px}
+.dbready{font-size:15px;font-weight:600;color:var(--dbpre);margin:0 0 8px}
+.dbkey{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mute);margin:0 0 4px}
+.dbkey span{white-space:nowrap}
+.dbs{font-size:15px;font-weight:600;margin:14px 0 2px}
+.dbrow{display:flex;align-items:center;gap:10px;padding:3px 0}
+.dbl{flex:0 0 96px;font-size:14px}
+.dbsqs{flex:1;line-height:0;padding-top:3px}
+.dbsq{display:inline-block;width:16px;height:16px;border-radius:3px;margin:0 3px 3px 0;vertical-align:middle;box-sizing:border-box}
+.dbsq.ready{background:var(--c)}
+.dbsq.making{background:color-mix(in srgb,var(--c) 40%,transparent)}
+.dbsq.tomake{border:1.5px solid var(--c)}
+.dbsq[data-open]{cursor:pointer}
+.dbn{color:var(--mute);font-size:13px;white-space:nowrap}
+.dbn.done{color:var(--c);font-weight:600}
+@media(max-width:760px){.dbt{font-size:18px}.dbl{flex-basis:76px}.dbphs{gap:4px}.dbph{font-size:12px}.dbwk{font-size:11px;padding:6px 1px}.dbwk div{font-size:10px}}
