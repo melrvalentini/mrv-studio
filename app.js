@@ -171,7 +171,7 @@ function dashView(){
  const phase=(w,name,what,when,cls)=>`<div class="dbph ${cls}" style="flex:${w} 1 0"><b>${name}</b><div>${what}</div><div class="mute">${when}</div></div>`;
  const wk=(cls,label,sub,strong)=>`<div class="dbwk ${cls}${strong?' strong':''}">${label}<div>${sub}</div></div>`;
  const key=`<div class="dbkey"><span>${dbSq(null,'open','ready')}Ready to Queue Post</span><span>${dbSq(null,'open','making')}Making</span><span>${dbSq(null,'open','tomake')}To make</span></div>`;
- return `<div class="dash">
+ return `<div class="bar"><h1>Timeline</h1></div><div class="dash">
  <div class="dbt">${c.bankWeeks} weeks → PRE-LAUNCH ${pw} weeks → LAUNCH</div>
  <div class="mute">Bank of ${G} pieces, ready ${day(bankEnd)}. Launch ${day(launch)}.</div>
  <div class="dbphs">${phase(c.bankWeeks,'Make the bank',`${G} pieces`,`${day(base)} → ${day(bankEnd)}`,'bank')}${phase(pw,'Pre-launch',`${preTotal} pieces: ${brandPre} brand + ${persoPre} personal`,`${day(bankEnd)} → ${day(launch)}`,'pre')}${phase(1.6,'LAUNCH',`${launchTotal} pieces`,day(launch),'launch')}</div>
@@ -225,7 +225,8 @@ function board(){
  const ps=userSort(D.pieces.filter(match));
  return `<div class="bar"><h1>Board</h1><span class="count">${ps.length} pieces · drag a card to change its status</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
  <div class="board">${BOARD.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);
-  return `<div class="col" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>${foot()}`;
+  const k='b:'+s;const sh=shut.has(k);
+  return `<div class="col ${sh?'shut':''}" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico bcar" data-shut="${esc(k)}" aria-expanded="${sh?'false':'true'}" aria-label="${sh?'Open':'Close'} this column"><span class="car"></span></button><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>${foot()}`;
 }
 let open=new Set();
 function refsView(){
