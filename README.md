@@ -18,4 +18,4 @@ A static site on GitHub Pages. Data lives in Supabase (project `tawsbbdlmzkigeus
 
 The key in `app.js` is the public publishable key. It is safe in the browser because row level security guards every table.
 
-No build step. Edit the files and push.
+No build step. Edit the files and push. Scripts and styles load as `app.js?v=N`: raise N in `index.html` and `sw.js`, with the cache name, on every change.

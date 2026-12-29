@@ -40,6 +40,8 @@ const KCOL={ref:'gray',idea:'purple',serie:'orange',strategy:'blue'};
 
 /* ---------- data ---------- */
 let D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};
+/* READY: the first load is in. Until then the views show grey shapes, or LFAIL's message if it failed. */
+let READY=false,LFAIL='',NREADY=false;
 let AUTHED=false,EMAIL='',TAB='pipeline',Q='',BUSY=0,PREVTAB='pipeline';
 const ME=()=>LIVE?(EMAIL||'').toLowerCase():'mel@demo';
 const byId=new Map();
@@ -95,12 +97,12 @@ async function load(){
   const [pieces,refs,tree,prefs,rtags,posts,pplat]=await Promise.all(['pieces','refs','tree','prefs','rtags','posts','pplat'].map(get));
   let template=D.template;try{const{data}=await sb.from(T.meta).select('value').eq('key','piece_template').maybeSingle();if(data)template=data.value}catch(e){}
   let plan=D.plan||null;try{const{data}=await sb.from(T.meta).select('value').eq('key','dash_plan').maybeSingle();plan=data?JSON.parse(data.value):null}catch(e){}
-  D={pieces,refs,tree,prefs,rtags,posts,pplat,template,plan};index();saveLocal();
+  D={pieces,refs,tree,prefs,rtags,posts,pplat,template,plan};index();saveLocal();READY=true;LFAIL='';
   try{const{data}=await sb.from('studio_members').select('email,display_name,assign_name');if(data&&data.length){PEOPLE=data.map(m=>({email:(m.email||'').toLowerCase(),name:m.display_name||m.email,assign:m.assign_name}));ls.set('studio.people',PEOPLE)}}catch(e){}
   loadNotes();
   try{MEDIA=ls.get('studio.media')||{};const{data:names}=await sb.from(T.media).select('name');const miss=(names||[]).map(x=>x.name).filter(n=>!MEDIA[n]);
    if(miss.length){const{data}=await sb.from(T.media).select('name,data').in('name',miss);for(const r of data||[])MEDIA[r.name]=r.data;ls.set('studio.media',MEDIA)}}catch(e){}
- }catch(e){const c=ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};PEOPLE=ls.get('studio.people')||PEOPLE;index()}toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
+ }catch(e){const c=ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};PEOPLE=ls.get('studio.people')||PEOPLE;index();READY=true}if(!READY)LFAIL=navigator.onLine?'Could not load.':'You’re offline.';toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
  finally{BUSY--}
 }
 
@@ -204,11 +206,26 @@ function dashView(){
  </div>`;
 }
 
+/* grey shapes in the form of each view, only while its data is loading */
+const skb=(w,h,c)=>`<span class="sk ${c||''}" style="width:${w}${h?`;height:${h}px`:''}"></span>`;
+const skList=n=>`<div class="mini">${Array.from({length:n},(_,i)=>`<div class="mi">${skb('56px',18)}${skb(30+(i*37)%40+'%')}</div>`).join('')}</div>`;
+function skel(tab){
+ const card=i=>`<div class="card">${skb(48+(i*37)%38+'%')}${skb(34+(i*23)%30+'%',10)}${skb(52+(i*19)%40+'px',16)}</div>`;
+ const n=(k,f)=>Array.from({length:k},(_,i)=>f(i)).join('');let h='';
+ if(tab==='board')h=`<div class="board">${n(6,c=>`<div class="col"><div class="colh">${skb('110px',18)}</div>${n(4-c%3,i=>card(i+c))}</div>`)}</div>`;
+ else if(tab==='refs')h=`<div class="tree">${n(12,i=>`<div class="tr"><div class="tn" style="padding-left:16px">${skb(24+(i*29)%34+'%')}</div><div class="tm">${skb('48px',16)}</div></div>`)}</div>`;
+ else if(tab==='cal')h=`<div class="cal">${n(35,i=>`<div class="day">${skb('16px',10)}${i%4===1?skb('80%',16):''}</div>`)}</div>`;
+ else if(tab==='dash')h=`<div class="dbtiles">${n(4,()=>`<div class="dbtile">${skb('60%')}<br><br>${skb('80%',26)}</div>`)}</div><br>${n(6,i=>`<div class="dbrow"><div class="dbl">${skb('70px')}</div>${skb(36+(i*17)%40+'%',16)}</div>`)}`;
+ else if(tab==='history'||tab==='inbox')h=skList(8);
+ else h=n(2,g=>`<section class="grp"><div class="gh">${skb('130px',18)}</div><div class="gal">${n(g?4:6,i=>card(i+g*3))}</div></section>`);
+ return `<div class="skel" role="status" aria-label="Loading"><div class="bar">${skb('150px',0,'big')}</div>${h}</div>`;
+}
 function render(){
  if(REFUSED)return;
  document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#bell').setAttribute('aria-pressed',TAB==='inbox');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
+ if(LIVE&&!READY){V.innerHTML=LFAIL?`<p class="mute">${esc(LFAIL)}</p><button class="btn" data-retry>Try again</button>`:skel(TAB);return}
  const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
  if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else if(TAB==='dash')V.innerHTML=dashView();else V.innerHTML=calendar();
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
@@ -354,7 +371,7 @@ function hDay(s){const d=new Date(s);if(isNaN(d))return'';const k=x=>x.getFullYe
 function historyView(){
  const head=`<div class="bar"><h1>History</h1><span class="sp"></span>${srch()}<button class="btn sm" data-hrefresh>Refresh</button></div>`;
  if(HIST===null&&!LIVE)HIST=window.STUDIO_HIST_TEST||[];
- if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+'<p class="mute">Loading…</p>'+foot()}
+ if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+`<div class="skel" role="status" aria-label="Loading">${skList(8)}</div>`+foot()}
  if(HERR&&!HIST.length)return head+'<p class="mute">Could not load the history. Try Refresh.</p>'+foot();
  const q=Q.toLowerCase();
  const list=HIST.filter(h=>!(h.op==='update'&&h.new&&!Object.keys(h.new).length)).filter(h=>{if(!q)return true;const r={...(h.old||{}),...(h.new||{})};const ids=[h.row_id,...['piece_id','ref_id','tag_id','parent_id','child_id'].map(k=>r[k])].filter(Boolean);return(h.label||'').toLowerCase().includes(q)||(h.user_name||h.user_email||'').toLowerCase().includes(q)||ids.some(i=>item(i)&&nameOf(i).toLowerCase().includes(q))});
@@ -362,7 +379,7 @@ function historyView(){
  let out='',day='';
  for(const h of list){const d=hDay(h.at);if(d!==day){if(day)out+='</div>';out+=`<div class="sec">${esc(d)}</div><div class="hl">`;day=d}out+=histEntry(h)}
  out+='</div>';
- return head+out+(HMORE?`<p><button class="btn" data-hmore>${HBUSY?'Loading…':'Show older changes'}</button></p>`:'')+foot();
+ return head+out+(HMORE?HBUSY?`<br><div class="skel" role="status" aria-label="Loading">${skList(4)}</div>`:'<p><button class="btn" data-hmore>Show older changes</button></p>':'')+foot();
 }
 
 
@@ -372,7 +389,7 @@ const unread=()=>NOTES.filter(n=>n.to_email===ME()&&!n.read_at).length;
 function setBadge(){const c=unread();const b=$('#bellc');if(b){b.hidden=!c;b.textContent=c>99?'99+':String(c)}$('#bell').setAttribute('aria-label',c?`Notifications, ${c} new`:'Notifications');try{if(navigator.setAppBadge){c?navigator.setAppBadge(c):navigator.clearAppBadge()}}catch(e){}}
 async function loadNotes(){
  if(!LIVE){setBadge();return}
- try{const{data,error}=await sb.from('studio_notifications').select('*').order('created_at',{ascending:false}).limit(300);if(error)throw error;const before=JSON.stringify(NOTES);NOTES=data||[];setBadge();if(TAB==='inbox'&&!SHEET.classList.contains('on')&&JSON.stringify(NOTES)!==before)render()}catch(e){}
+ try{const{data,error}=await sb.from('studio_notifications').select('*').order('created_at',{ascending:false}).limit(300);if(error)throw error;const before=NREADY?JSON.stringify(NOTES):'';NREADY=true;NOTES=data||[];setBadge();if(TAB==='inbox'&&!SHEET.classList.contains('on')&&JSON.stringify(NOTES)!==before)render()}catch(e){if(!NREADY){NREADY=true;if(TAB==='inbox'&&!SHEET.classList.contains('on'))render()}}
 }
 async function markRead(f){
  const ids=NOTES.filter(n=>n.to_email===ME()&&!n.read_at&&f(n)).map(n=>n.id);if(!ids.length)return;
@@ -393,6 +410,7 @@ function inboxView(){
  const head=`<div class="bar"><h1>Notifications</h1><span class="sp"></span>${nu?'<button class="btn sm" data-nall>Mark all read</button>':''}</div>
  <div class="seg"><button data-nbox="in" aria-pressed="${NBOX!=='out'}">For you${nu?` · ${nu} new`:''}</button><button data-nbox="out" aria-pressed="${NBOX==='out'}">Sent</button></div>
  <div id="alerts" class="alerts"></div>`;
+ if(LIVE&&!NREADY)return head+`<div class="skel" role="status" aria-label="Loading">${skList(5)}</div>`+foot();
  if(!list.length)return head+`<p class="mute">${NBOX==='out'?'People you tag show here.':'Nothing yet. When someone writes @ and your name in a page, it shows here.'}</p>`+foot();
  let h='',day='';
  for(const n of list){const d=hDay(n.created_at);if(d!==day){if(day)h+='</div>';h+=`<div class="sec">${esc(d)}</div><div class="nl">`;day=d}
@@ -477,7 +495,7 @@ function drawItem(){
  let extra='';
  if(isP){
   const ps=postsOf(r.id);
-  extra+=`<div class="sec">Postings <button class="btn sm" data-addpost>Add posting</button></div>${ps.length?`<div class="mini">${ps.map(p=>`<div class="mi"><input type="date" data-pf="date" data-pid="${p.id}" value="${esc(String(p.date||'').slice(0,10))}"><select data-pf="status" data-pid="${p.id}">${PSTAT.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select>${platsOf(p.id).map(i=>`<span class="chip k-gray">${esc(nameOf(i))}<button class="x" data-unplat="${p.id}" data-val="${i}">×</button></span>`).join('')}<button class="add" data-plat="${p.id}" style="border:1px dashed var(--edge);background:none;border-radius:6px;color:var(--mute);font-size:12px;padding:1px 8px">+ where</button><span class="sp"></span><button class="ico" data-delpost="${p.id}" aria-label="Delete posting">×</button></div>`).join('')}</div>`:''}`;
+  extra+=`<div class="sec">Postings <button class="btn sm" data-addpost>Add posting</button></div>${ps.length?`<div class="mini">${ps.map(p=>`<div class="mi"><input type="date" data-pf="date" data-pid="${p.id}" value="${esc(String(p.date||'').slice(0,10))}"><select data-pf="status" data-pid="${p.id}">${PSTAT.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select>${platsOf(p.id).map(i=>`<span class="chip k-gray">${esc(nameOf(i))}<button class="x" data-unplat="${p.id}" data-val="${i}">×</button></span>`).join('')}<button class="add" data-plat="${p.id}" style="border:1px dashed var(--edge);background:none;border-radius:6px;color:var(--mute);font-size:12px;padding:1px 8px">+ where</button><span class="sp"></span><button class="ico" data-delpost="${p.id}" data-hold="×" aria-label="Press and hold to delete this posting" title="Press and hold to delete">×</button></div>`).join('')}</div>`:''}`;
  }else{
   const ch=kids(r.id),under=refPieces(r.id,true),used=refPieces(r.id,false),tb=taggedBy(r.id);
   extra+=`<div class="sec">Inside <button class="btn sm" data-addchild>Add entry</button><button class="btn sm" data-new-under="${r.id}">Add piece</button></div>`;
@@ -487,7 +505,7 @@ function drawItem(){
  }
  const back_=backlinks(r.id);
  if(back_.length)extra+=`<div class="sec">Mentioned in</div><div class="mini">${back_.map(i=>`<div class="mi"><button class="link" data-open="${i}">${esc(nameOf(i))}</button></div>`).join('')}</div>`;
- SH.innerHTML=`<div class="shhead"><button class="back" id="bk" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><span class="t">${isP?'Piece':KINDLBL[r.kind]||'Reference'}${crumbs?' · '+esc(crumbs):''}</span><button class="ico" id="del" aria-label="Delete" title="Delete">🗑</button><button class="ico" id="cls" aria-label="Close">✕</button></div>
+ SH.innerHTML=`<div class="shhead"><button class="back" id="bk" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><span class="t">${isP?'Piece':KINDLBL[r.kind]||'Reference'}${crumbs?' · '+esc(crumbs):''}</span><button class="ico" id="del" data-hold="🗑" aria-label="Press and hold to delete" title="Press and hold to delete">🗑</button><button class="ico" id="cls" aria-label="Close">✕</button></div>
  <div class="shbody"><div class="ttl" id="ttl" contenteditable="true" spellcheck="true">${esc(r.name||'')}</div>
  <div class="props">${props}</div>
  <div class="tb" id="tb">
@@ -703,6 +721,7 @@ document.addEventListener('click',async e=>{
  const cl=t.closest('[data-cal]');if(cl){const v=+cl.dataset.cal;if(!v){const d=new Date();calM=[d.getFullYear(),d.getMonth()]}else{let[y,m]=calM;m+=v;if(m<0){m=11;y--}if(m>11){m=0;y++}calM=[y,m]}saveLayout();render();return}
  const cg=t.closest('[data-calgo]');if(cg){const d=new Date(cg.dataset.calgo.slice(0,10)+'T12:00:00');calM=[d.getFullYear(),d.getMonth()];saveLayout();render();return}
  if(t.closest('#reset')){const snap=JSON.stringify(D);D=JSON.parse(JSON.stringify(window.STUDIO_SEED));index();saveLocal();render();toast('Back to the Notion copy',()=>{D=JSON.parse(snap);index();saveLocal();render()});return}
+ if(t.closest('[data-retry]')){LFAIL='';render();refresh();return}
  if(t.closest('[data-hrefresh]')){HIST=null;render();loadHist();return}
  if(t.closest('[data-hmore]')){loadHist(true);render();return}
  const nt=t.closest('[data-note]');if(nt){const n=NOTES.find(x=>x.id===nt.dataset.note);if(n){if(n.to_email===ME())markRead(x=>x.id===n.id);if(item(n.item_id))openItem(n.item_id,false);else toast('That item no longer exists.')}return}
@@ -784,6 +803,49 @@ V.addEventListener('drop',async e=>{if(TAB!=='pipeline'||!PD)return;const sec=e.
  await put('pieces',{id:d.id,status:st});render();toast(`Moved to ${to||'No status'}`,async()=>{await put('pieces',{id:d.id,status:before});render()})});
 V.addEventListener('keydown',e=>{const gh=e.target.closest&&e.target.closest('.gh[data-shut]');if(gh&&(e.key==='Enter'||e.key===' ')){e.preventDefault();gh.click()}});
 
+/* ---------- press and hold to delete ----------
+   Any button with data-hold="its label" fills with red while it is pressed (finger, mouse, Enter or Space)
+   and only then gets its click. Letting go early, sliding off or scrolling cancels it. data-holdnote adds a line to the tip. */
+(()=>{
+ const MS=900;let H=null,go=false,eat=false,eatKey='',tipT=0;
+ const tip=document.createElement('div');tip.id='holdtip';tip.setAttribute('role','status');document.body.appendChild(tip);
+ const btn=e=>e.target&&e.target.closest?e.target.closest('button[data-hold]'):null;
+ const hush=()=>{clearTimeout(tipT);tip.classList.remove('on')};
+ function say(el,msg,ms){
+  tip.textContent=msg;tip.classList.add('on');const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';tip.style.top=(r.top-h-12>8?r.top-h-12:r.bottom+12)+'px';
+  clearTimeout(tipT);if(ms)tipT=setTimeout(hush,ms)}
+ const paint=(el,p)=>{el.style.setProperty('--hold',p);tip.style.setProperty('--hold',p)};
+ function start(el,by){
+  H={el,by,t0:performance.now()};el.classList.add('holding');document.body.classList.add('holdon');paint(el,0);
+  say(el,'Keep holding to delete'+(el.dataset.holdnote?'. '+el.dataset.holdnote:''));requestAnimationFrame(step)}
+ function stop(){if(!H)return;const el=H.el;H=null;el.classList.remove('holding');document.body.classList.remove('holdon');paint(el,0);hush()}
+ // on a busy device the last frame can be late: go by the time held
+ function release(){if(H.el.isConnected&&!H.el.disabled&&performance.now()-H.t0>=MS){done();return}const el=H.el;stop();say(el,'Press and hold to delete',1800)}
+ function step(){
+  if(!H)return;if(!H.el.isConnected||H.el.disabled){stop();return}
+  const p=Math.min(1,(performance.now()-H.t0)/MS);paint(H.el,p);if(p<1)requestAnimationFrame(step);else done()}
+ function done(){
+  const{el,by}=H;stop();if(typeof by==='string')eatKey=by;else eat=true;
+  try{if(navigator.vibrate)navigator.vibrate(12)}catch(_){}
+  go=true;try{el.click()}finally{go=false}}
+ const on=(t,f)=>window.addEventListener(t,f,true);
+ on('pointerdown',e=>{eat=false;const el=btn(e);if(!el||el.disabled||H||e.button>0||e.isPrimary===false)return;start(el,e.pointerId)});
+ on('pointermove',e=>{if(!H||e.pointerId!==H.by)return;const r=H.el.getBoundingClientRect(),s=14;if(e.clientX<r.left-s||e.clientX>r.right+s||e.clientY<r.top-s||e.clientY>r.bottom+s)stop()});
+ on('pointerup',e=>{if(H&&e.pointerId===H.by)release();if(eat)setTimeout(()=>{eat=false},400)});
+ on('pointercancel',e=>{if(H&&e.pointerId===H.by)stop()});
+ on('keydown',e=>{
+  if(eatKey&&e.repeat&&e.key===eatKey){e.preventDefault();e.stopPropagation();return}
+  if(H&&e.key==='Escape'){stop();e.stopPropagation();return}
+  const el=btn(e);if(!el||(e.key!=='Enter'&&e.key!==' '))return;
+  e.preventDefault();e.stopPropagation();if(!H&&!e.repeat&&!el.disabled)start(el,e.key)});
+ on('keyup',e=>{if(H&&H.by===e.key){e.preventDefault();release()}if(e.key===eatKey)eatKey=''});
+ // a plain click never deletes, and letting go after a delete never presses what is now underneath
+ on('click',e=>{if(go)return;const el=btn(e);if(!eat&&!el)return;e.preventDefault();e.stopImmediatePropagation();if(eat)eat=false;else if(!tip.classList.contains('on'))say(el,'Press and hold to delete',1800)});
+ on('contextmenu',e=>{if(H||btn(e))e.preventDefault()});
+ window.addEventListener('blur',stop);document.addEventListener('visibilitychange',stop);
+})();
+
 /* ---------- sign-in ---------- */
 function showLogin(msg){
  document.body.classList.add('out');
@@ -833,16 +895,17 @@ function showRefused(email){
 }
 async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;
  if(!(await allowed('studio'))){REFUSED=true;AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}showRefused(s.user.email);return}
- REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');V.innerHTML='<p class="mute">Loading…</p>';await load();render();routeHash()}
-async function signOut(){closeSheet();await alertsOff(true);try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;EMAIL='';NOTES=[];setBadge();applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
+ REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');render();await load();render();routeHash()}
+async function signOut(){closeSheet();await alertsOff(true);try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;READY=false;NREADY=false;LFAIL='';EMAIL='';NOTES=[];setBadge();applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
  if(!LIVE){
   loadLayout();const saved=ls.get('studio.demo');D=saved&&saved.pieces?saved:JSON.parse(JSON.stringify(window.STUDIO_SEED||D));index();render();routeHash();return;
  }
+ const seen=ls.get('studio.layout.'+String(ls.get('studio.email')||'').toLowerCase());if(seen)V.innerHTML=skel(seen.tab);
  const link=await authFromLink();
  let s=null;if(!link){try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}}
- if(link){}else if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
+ if(link){}else if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=READY=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
  sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&!REFUSED&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
  document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
  setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
