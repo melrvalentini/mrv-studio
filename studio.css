@@ -268,9 +268,9 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 @media(prefers-reduced-motion:reduce){.skel{animation:none}}
 .skel .card,.skel .tr,.skel .day,.skel .mi{pointer-events:none}
 .skel .card{min-height:86px;gap:10px}
-/* fold all: at the top left of the list; group names leave room for it */
+/* fold all: at the top left of the list; only the group shown first leaves room for it */
 .pipe{position:relative}
-.pipe .gh{margin-left:24px}
+.pipe .grp:first-of-type .gh{margin-left:24px}
 .foldall{position:absolute;left:0;top:0;z-index:1;width:22px;height:30px;border:0;background:none;padding:0;color:var(--mute);display:grid;place-items:center}
 .foldall::after{content:'';position:absolute;inset:-6px -2px -4px -14px}
 .foldall:hover{color:var(--ink)}
