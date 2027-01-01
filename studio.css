@@ -31,7 +31,7 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 110px max(16px,env(sa
 .btn:hover{border-color:var(--edge)}
 .btn.pri{background:var(--acc);color:#14110d;border-color:var(--acc);font-weight:600}
 .btn.sm{min-height:30px;padding:2px 10px;font-size:13px}
-.btn.bad{color:var(--bad)}
+.btn.bad{color:var(--bad);white-space:nowrap;flex:none}
 .ico{border:0;background:none;width:34px;height:34px;border-radius:8px;color:var(--mute);display:inline-grid;place-items:center;flex:none;padding:0;font-size:16px}
 .ico:hover{background:var(--soft);color:var(--ink)}
 .mute{color:var(--mute)}
@@ -110,7 +110,7 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 110px max(16px,env(sa
 /* sheet */
 #sheet{position:fixed;inset:0;z-index:40;display:none;background:rgba(0,0,0,.6)}
 #sheet.on{display:block}
-#sh{position:absolute;inset:0;margin-left:auto;max-width:960px;background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:0 0 80px}
+#sh{overflow-anchor:none;position:absolute;inset:0;margin-left:auto;max-width:960px;background:var(--bg);border-left:1px solid var(--line);overflow-y:auto;padding:0 0 80px}
 .shhead{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px;z-index:5}
 .shhead .t{flex:1;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .back{border:1px solid var(--line);background:var(--panel);border-radius:10px;width:38px;height:38px;display:grid;place-items:center;flex:none}
@@ -139,6 +139,7 @@ button.chip{cursor:pointer}
 /* editor */
 .tb{position:sticky;top:55px;z-index:4;display:flex;gap:2px;flex-wrap:wrap;background:var(--bg);border-bottom:1px solid var(--line);padding:6px 0;margin:18px 0 10px}
 .tb button{border:0;background:none;border-radius:6px;min-width:32px;height:32px;padding:0 7px;color:var(--mute);font-size:14px;font-weight:600}
+.tb button svg{display:block}
 .tb button:hover{background:var(--soft);color:var(--ink)}
 .tb .sep{width:1px;background:var(--line);margin:4px 4px}
 .doc{outline:none;min-height:240px;font-size:16px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--acc)}
@@ -273,6 +274,21 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 .skel .card,.skel .tr,.skel .day,.skel .mi{pointer-events:none}
 .skel .card{min-height:86px;gap:10px}
 .skel .sk.big{height:26px;border-radius:8px}
+/* top row, computer width: search opens from its icon, + beside the round buttons */
+#hsrch,#hnew{display:none}
+@media(min-width:761px){
+ #hsrch{display:flex;margin-left:auto;flex:none;gap:0;height:42px;padding:0 10px;border-color:var(--line);background:var(--soft);cursor:pointer}
+ #hsrch svg{flex:none}
+ #hsrch input{width:0;padding:0;opacity:0;cursor:pointer;transition:width .18s ease,opacity .18s ease}
+ #hsrch:hover,#hsrch:focus-within,#hsrch.has{color:var(--ink);border-color:var(--edge)}
+ #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:190px;padding-left:8px;opacity:1;cursor:text}
+ #hsrch.off{visibility:hidden}
+ #hsrch+nav.tabs{margin-left:0}
+ #hnew{display:grid}
+ main .only-s,main .bar .srch,main .bar .plus{display:none}
+ body.out #hsrch,body.out #hnew{display:none}
+}
+@media(min-width:761px) and (max-width:1180px){.brand svg,.brand span{display:none}}
 /* dashboard */
 .dash{--dbpre:#4a86e8;--dblaunch:#3fb950;max-width:1100px}
 .dash .pre{--c:var(--dbpre)}.dash .launch{--c:var(--dblaunch)}.dash .open{--c:var(--mute)}.dash .bank{--c:var(--edge)}

@@ -42,7 +42,7 @@ const KCOL={ref:'gray',idea:'purple',serie:'orange',strategy:'blue'};
 let D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};
 /* READY: the first load is in. Until then the views show grey shapes, or LFAIL's message if it failed. */
 let READY=false,LFAIL='',NREADY=false;
-let AUTHED=false,EMAIL='',TAB='pipeline',Q='',BUSY=0,PREVTAB='pipeline';
+let AUTHED=false,EMAIL='',TAB='pipeline',Q='',PREVTAB='pipeline';
 const ME=()=>LIVE?(EMAIL||'').toLowerCase():'mel@demo';
 const byId=new Map();
 function index(){byId.clear();D.pieces.forEach(p=>byId.set(p.id,{k:'piece',r:p}));D.refs.forEach(r=>byId.set(r.id,{k:'ref',r}))}
@@ -76,39 +76,185 @@ function loadLayout(){const own=ls.get(lkey());if(own){applyLayout(own);return}
 
 /* ---------- storage ---------- */
 function saveLocal(){if(LIVE)ls.set('studio.cache',D);else ls.set('studio.demo',D)}
-async function put(tbl,row){
- const arr=D[tbl];const ks=KEYS[tbl];
- const i=ks?arr.findIndex(x=>ks.every(k=>x[k]===row[k])):arr.findIndex(x=>x.id===row.id);
- if(i>=0)arr[i]={...arr[i],...row};else arr.push(row);
- index();saveLocal();
- if(LIVE){BUSY++;try{const full=ks?row:arr[i>=0?i:arr.length-1];const{error}=await sb.from(T[tbl]).upsert(clean(tbl,full));if(error)throw error}catch(e){toast('Not saved: '+(e.message||e))}finally{BUSY--}}
+const COLS={pieces:['id','name','status','rating','post_period','notes','body_html','assigned','created_at','link','goal_date','tasks','sort'],refs:['id','name','kind','status','rating','post_period','notes','body_html','assigned','created_at','link','goal_date','tasks','sort'],posts:['id','name','piece_id','date','status','notes','sort'],tree:['parent_id','child_id','sort'],prefs:['piece_id','ref_id','is_parent'],rtags:['ref_id','tag_id'],pplat:['posting_id','ref_id']};
+function clean(tbl,r){const o={};for(const c of COLS[tbl])if(c in r)o[c]=r[c];return o}
+const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
+
+/* Saving. A change shows at once, then waits in OUT until the server has it. OUT is also kept on the device,
+   so nothing is lost offline or if the page closes. An edit sends only the fields that changed, each with the
+   value it started from (b): if the server holds something else by then, someone else changed it too, see join(). */
+let OUT=[],PUMP=null,SEQ=0,HELD=false;
+const TABID=uuid();
+const opre=()=>'studio.outbox.'+(EMAIL||'').toLowerCase()+'.';
+try{navigator.locks.request('studio-'+TABID,()=>new Promise(()=>{})).catch(()=>{})}catch(e){}
+function keepOut(){const k=opre()+TABID;const go=()=>OUT.length?localStorage.setItem(k,JSON.stringify(OUT.map(({run,...o})=>o))):localStorage.removeItem(k);
+ try{go()}catch(e){try{localStorage.removeItem('studio.cache');go()}catch(_){}}}
+/* changes left by a page that closed before they were sent; a tab still open keeps its own */
+async function adoptOut(){
+ let live=new Set();try{live=new Set((await navigator.locks.query()).held.map(l=>l.name))}catch(e){}
+ const got=[];for(const k of Object.keys(localStorage)){if(!k.startsWith(opre()))continue;const t=k.slice(opre().length);if(t!==TABID&&live.has('studio-'+t))continue;got.push([k,ls.get(k)||[]])}
+ if(OUT.length||!got.length)return;OUT=got.flatMap(x=>x[1]);keepOut();got.forEach(([k])=>{if(k!==opre()+TABID)localStorage.removeItem(k)});
+}
+/* base: the value the person was looking at, when it can differ from D */
+async function put(tbl,row,base={}){
+ const arr=D[tbl],ks=KEYS[tbl];
+ const i=ks?arr.findIndex(x=>ks.every(k=>x[k]===row[k])):arr.findIndex(x=>x.id===row.id);const old=arr[i];
+ if(old)arr[i]={...old,...row};else arr.push(row);
+ index();saveLocal();if(!LIVE)return;
+ if(ks||!old){addOut({k:'ins',t:tbl,row:clean(tbl,old?arr[i]:row)});return}
+ const f={};for(const c of COLS[tbl])if(c!=='id'&&c in row){const b=c in base?base[c]:old[c];if(!same(b,row[c]))f[c]={v:row[c],b:b??null}}
+ if(Object.keys(f).length)addOut({k:'set',t:tbl,id:row.id,f});
 }
 async function drop(tbl,match){
  const ks=Object.keys(match);D[tbl]=D[tbl].filter(x=>!ks.every(k=>x[k]===match[k]));index();saveLocal();
- if(LIVE){BUSY++;try{let q=sb.from(T[tbl]).delete();for(const k of ks)q=q.eq(k,match[k]);const{error}=await q;if(error)throw error}catch(e){toast('Not saved: '+(e.message||e))}finally{BUSY--}}
+ if(LIVE)addOut({k:'del',t:tbl,m:{...match}});
 }
-const COLS={pieces:['id','name','status','rating','post_period','notes','body_html','assigned','created_at','link','goal_date','tasks','sort'],refs:['id','name','kind','status','rating','post_period','notes','body_html','assigned','created_at','link','goal_date','tasks','sort'],posts:['id','name','piece_id','date','status','notes','sort'],tree:['parent_id','child_id','sort'],prefs:['piece_id','ref_id','is_parent'],rtags:['ref_id','tag_id'],pplat:['posting_id','ref_id']};
-function clean(tbl,r){const o={};for(const c of COLS[tbl])if(c in r)o[c]=r[c];return o}
-async function load(){
- if(!LIVE)return;
- BUSY++;
+function addOut(op){
+ SEQ++;
+ if(op.k==='set'){const l=OUT.filter(o=>o.t===op.t&&(o.id||(o.row||o.m).id)===op.id).pop();
+  if(l&&l.k==='set'&&!l.run){for(const c in op.f)l.f[c]=l.f[c]?{v:op.f[c].v,b:l.f[c].b}:op.f[c];keepOut();pump();return}}
+ OUT.push(op);keepOut();pump();
+}
+function pump(){return PUMP||(PUMP=sendAll().finally(()=>{PUMP=null;if(OUT.length&&!HELD)pump()}))}
+async function sendAll(){
+ while(OUT.length){
+  const op=OUT[0];op.run=true;let r;try{r=await send(op)}catch(e){r={error:e,status:0}}
+  delete op.run;SEQ++;if(OUT[0]!==op)return;
+  if(r&&r.error){const c=r.status||0;op.n=(op.n||0)+(c>=500?1:0);
+   if((!c||c===401||c===408||c===429||c>=500)&&op.n<20){keepOut();if(!HELD){HELD=true;toast((navigator.onLine?'Can’t reach the server.':'You’re offline.')+' Your changes are kept on this device and send by themselves.',null,'',6000)}return}
+   toast('Not saved: '+(r.error.message||r.error))}
+  OUT.shift();keepOut();
+ }
+ if(HELD){HELD=false;toast('Back online. Everything is saved.')}
+}
+const lim=()=>{const c=new AbortController();setTimeout(()=>c.abort(),20000);return c.signal};
+const pend=(id,f,not)=>OUT.some(o=>o!==not&&((o.k==='set'&&o.id===id&&f in o.f)||(o.k==='ins'&&o.row.id===id)));
+async function send(op){
+ if(navigator.onLine===false)return{error:{message:'offline'},status:0};
+ const q=()=>sb.from(T[op.t]);
+ if(op.k==='del'){let d=q().delete();for(const k in op.m)d=d.eq(k,op.m[k]);return d.abortSignal(lim())}
+ if(op.k==='ins')return q().upsert(op.row,KEYS[op.t]?{}:{ignoreDuplicates:true}).abortSignal(lim());
+ const fs=Object.keys(op.f);let by=null;
+ for(let n=0;;n++){
+  const got=await q().select(['id',...fs].join(',')).eq('id',op.id).abortSignal(lim()).maybeSingle();
+  if(got.error)return got;if(!got.data){gone(op.t,op.id);return}
+  const now=got.data,out={},done={},told=[];
+  for(const f of fs){const m=join(f,op.f[f].b,op.f[f].v,now[f]);done[f]=m.v;if(!same(m.v,now[f]))out[f]=m.v;if(m.clash)told.push({f,s:now[f]})}
+  if(told.length&&!by){by=await whoChanged(op.id);continue}
+  if(Object.keys(out).length){
+   // write only if the fields are still what was just read; long texts are too long to check this way
+   let u=q().update(out).eq('id',op.id);if(n<4)for(const f of fs)u=ifStill(u,f,now[f]);
+   const w=await u.select('id').abortSignal(lim());if(w.error){if(w.status===400&&n<4){n=3;continue}return w}if(!w.data.length&&n<5)continue}
+  saved(op,done);if(told.length)tell(op,told,by);return;
+ }
+}
+function ifStill(u,f,s){if(s==null)return u.is(f,null);const v=Array.isArray(s)?'{'+s.map(x=>JSON.stringify(x)).join(',')+'}':String(s);return encodeURIComponent(v).length>1200?u:u.eq(f,v)}
+/* b = where the edit started, v = this person's, s = the server's now. clash: both changed the very same thing */
+function join(f,b,v,s){
+ if(same(s,v))return{v};
+ if(f==='body_html'){const B=norm(b),S=norm(s);return B===S?{v}:mergeHtml(B,v,S)}
+ if(same(s,b))return{v};
+ if(f==='notes'){const m=merge3((b||'').split('\n'),(v||'').split('\n'),(s||'').split('\n'));return{v:m.out.join('\n'),clash:m.clash}}
+ if(f==='rating'||f==='post_period'||f==='assigned'){const B=b||[],M=v||[],S=s||[];return{v:[...S.filter(x=>M.includes(x)||!B.includes(x)),...M.filter(x=>!B.includes(x)&&!S.includes(x))]}}
+ return{v,clash:true};
+}
+function saved(op,done){
+ const r=D[op.t].find(x=>x.id===op.id);if(!r)return;let ch=false;
+ for(const f in done)if(!pend(op.id,f,op)&&!same(r[f],done[f])){r[f]=done[f];ch=true}
+ if(ch){saveLocal();if(CUR===op.id||op.t==='posts')showRemote(op);if(CUR!==op.id)renderQuiet()}
+}
+async function whoChanged(id){
+ try{const{data}=await sb.from('studio_history').select('user_email').eq('row_id',id).order('at',{ascending:false}).order('id',{ascending:false}).limit(1);const e=((data&&data[0]||{}).user_email||'').toLowerCase();return e===ME()?'Your other device':PEOPLE.some(p=>p.email===e)?personName(e):'Someone else'}catch(e){return'Someone else'}
+}
+const textClash=by=>toast(`${by} changed the same lines. Both versions are kept, one under the other.`,null,'',9000);
+function tell(op,told,by){
+ const t=told.filter(x=>x.f!=='body_html'&&x.f!=='notes');if(!t.length){textClash(by);return}
+ const what=t.map(x=>`the ${(HF[x.f]||x.f).toLowerCase()} to “${fval(x.f,x.s).slice(0,40)||'empty'}”`).join(' and ');
+ toast(`${by} also changed ${what}. Yours is kept.`,async()=>{await put(op.t,{id:op.id,...Object.fromEntries(t.map(x=>[x.f,x.s]))});if(CUR)drawItem();else render()},'Use theirs',12000);
+}
+/* someone deleted an item this person was editing or had open */
+function gone(tbl,id,snap){
+ OUT=OUT.filter(o=>o.run||!(o.k==='set'&&o.id===id));keepOut();
+ if(tbl==='posts'){D.posts=D.posts.filter(p=>p.id!==id);index();if(CUR)showRemote();toast('That posting was deleted by someone else.');return}
+ snap=snap||(item(id)?snapOf(id):null);if(!snap)return;
+ if(CUR===id){const d=$('#doc');if(d)snap.row.body_html=serialBody(d);const t=$('#ttl');if(t)snap.row.name=t.textContent}
+ D.tree=D.tree.filter(t=>t.parent_id!==id&&t.child_id!==id);D.prefs=D.prefs.filter(p=>p.piece_id!==id&&p.ref_id!==id);D.rtags=D.rtags.filter(t=>t.ref_id!==id&&t.tag_id!==id);D.posts=D.posts.filter(p=>p.piece_id!==id);D[tbl]=D[tbl].filter(x=>x.id!==id);index();saveLocal();
+ if(CUR===id)closeSheet(true);else renderQuiet();
+ whoChanged(id).then(by=>toast(`${by} deleted “${(snap.row.name||'Untitled').slice(0,40)}”.`,()=>restore(snap),'Bring it back',15000));
+}
+/* changes not sent yet stay on top of what the server says */
+function overlay(){
+ for(const o of OUT){const a=D[o.t];
+  if(o.k==='set'){const r=a.find(x=>x.id===o.id);if(r)for(const f in o.f)r[f]=o.f[f].v}
+  else if(o.k==='ins'){const ks=KEYS[o.t]||['id'];if(!a.some(x=>ks.every(k=>x[k]===o.row[k])))a.push(o.row)}
+  else D[o.t]=a.filter(x=>!Object.keys(o.m).every(k=>x[k]===o.m[k]))}
+}
+
+/* ---------- merging two edits of one text ---------- */
+/* for each entry of a, where it sits in b (or -1) */
+function pairs(a,b){
+ const r=new Array(a.length).fill(-1);let p=0,x=a.length,y=b.length;
+ while(p<x&&p<y&&a[p]===b[p]){r[p]=p;p++}while(x>p&&y>p&&a[x-1]===b[y-1]){x--;y--;r[x]=y}
+ const n=x-p,k=y-p;if(!n||!k||n*k>4e6)return r;
+ const L=Array.from({length:n+1},()=>new Uint16Array(k+1));
+ for(let i=n-1;i>=0;i--)for(let j=k-1;j>=0;j--)L[i][j]=a[p+i]===b[p+j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+ for(let i=0,j=0;i<n&&j<k;){if(a[p+i]===b[p+j]){r[p+i]=p+j;i++;j++}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+ return r;
+}
+/* line by line: each side's changes are kept; where both changed one line, both lines stay, mine first */
+function merge3(b,m,t,fuse){
+ const P=pairs(b,m),Q=pairs(b,t),out=[];let clash=false,i=0,j=0,k=0;
+ const eq=(x,y)=>x.length===y.length&&x.every((v,n)=>v===y[n]);
+ const part=(B,M,S)=>{
+  if(eq(M,S)||eq(B,S)){out.push(...M);return}if(eq(B,M)){out.push(...S);return}
+  if(B.length===M.length&&B.length===S.length){B.forEach((x,n)=>{const p=M[n],q=S[n];if(p===q||q===x)out.push(p);else if(p===x)out.push(q);else{const f=fuse&&fuse(x,p,q);if(f){out.push(f.v);clash=clash||!!f.clash}else{out.push(p,q);clash=true}}});return}
+  const add=S.filter(x=>!B.includes(x)&&!M.includes(x));out.push(...M,...add);if(B.length&&add.length&&M.some(x=>!B.includes(x)))clash=true;
+ };
+ for(let a=0;a<=b.length;a++){const end=a===b.length;if(!end&&(P[a]<0||Q[a]<0))continue;
+  const je=end?m.length:P[a],ke=end?t.length:Q[a];part(b.slice(i,a),m.slice(j,je),t.slice(k,ke));if(!end)out.push(b[a]);i=a+1;j=je+1;k=ke+1}
+ return{out,clash};
+}
+/* a page's "lines": each block, or a run of loose text up to its line break */
+const BLK=/^(P|DIV|H[1-6]|UL|OL|LI|BLOCKQUOTE|HR|FIGURE|TABLE|TBODY|THEAD|TR|DETAILS|PRE)$/;
+function lines(el){const g=[];let run=null;for(const n of el.childNodes){if(n.nodeType===1&&BLK.test(n.tagName)){run=null;g.push([n])}else{if(!run)g.push(run=[]);run.push(n);if(n.tagName==='BR')run=null}}return g}
+const frag=h=>{const t=document.createElement('template');t.innerHTML=h;return t.content};
+const outer=(n,deep=true)=>{const t=document.createElement('template');t.content.appendChild(n.cloneNode(deep));return t.innerHTML};
+const norm=h=>h?serialBody({innerHTML:prepBody(h)}):'';
+const nested=e=>{let b=false;for(const n of e.childNodes){if(n.nodeType===1&&BLK.test(n.tagName))b=true;else if(n.textContent.trim())return false}return b};
+const only=g=>g.length===1&&g[0].nodeType===1&&nested(g[0])?g[0]:null;
+function mergeHtml(b,m,t){
+ const k=h=>lines(frag(h)).map(g=>g.map(n=>outer(n)).join(''));
+ const r=merge3(k(b),k(m),k(t),(x,p,q)=>{ // columns and lists: go inside instead of keeping two of the whole thing
+  const e=[x,p,q].map(h=>{const g=lines(frag(h));return g.length===1?only(g[0]):null});if(e.includes(null)||e.some(n=>outer(n,false)!==outer(e[0],false)))return null;
+  const w=mergeHtml(...e.map(n=>n.innerHTML));const c=e[1].cloneNode(false);c.innerHTML=w.v;return{v:outer(c),clash:w.clash}});
+ const loose=h=>{const g=lines(frag(h));return g.length&&!(g[0][0].nodeType===1&&BLK.test(g[0][0].tagName))&&h.trim()};
+ let v='';r.out.forEach((h,i)=>{v+=h;const nx=r.out[i+1];if(nx&&loose(h)&&loose(nx)&&!/<br>$/.test(h))v+='<br>'});
+ return{v,clash:r.clash};
+}
+
+async function load(quiet){
+ if(!LIVE)return false;
+ const s0=SEQ;let ch=false;
  try{
   const get=async t=>{let out=[],from=0;for(;;){const{data,error}=await sb.from(T[t]).select('*').range(from,from+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break;from+=1000}return out};
   const [pieces,refs,tree,prefs,rtags,posts,pplat]=await Promise.all(['pieces','refs','tree','prefs','rtags','posts','pplat'].map(get));
   let template=D.template;try{const{data}=await sb.from(T.meta).select('value').eq('key','piece_template').maybeSingle();if(data)template=data.value}catch(e){}
   let plan=D.plan||null;try{const{data}=await sb.from(T.meta).select('value').eq('key','dash_plan').maybeSingle();plan=data?JSON.parse(data.value):null}catch(e){}
-  D={pieces,refs,tree,prefs,rtags,posts,pplat,template,plan};index();saveLocal();READY=true;LFAIL='';
+  if(READY&&s0!==SEQ)return false; // something was saved meanwhile, so this answer may be older than the screen
+  const was=READY?JSON.stringify(D):'',cur=CUR&&item(CUR)?{t:item(CUR).k==='piece'?'pieces':'refs',s:snapOf(CUR)}:null;
+  D={pieces,refs,tree,prefs,rtags,posts,pplat,template,plan};overlay();index();ch=JSON.stringify(D)!==was;if(ch)saveLocal();READY=true;LFAIL='';
+  if(cur){if(!item(CUR))gone(cur.t,CUR,cur.s);else showRemote()}
   try{const{data}=await sb.from('studio_members').select('email,display_name,assign_name');if(data&&data.length){PEOPLE=data.map(m=>({email:(m.email||'').toLowerCase(),name:m.display_name||m.email,assign:m.assign_name}));ls.set('studio.people',PEOPLE)}}catch(e){}
   loadNotes();
   try{MEDIA=ls.get('studio.media')||{};const{data:names}=await sb.from(T.media).select('name');const miss=(names||[]).map(x=>x.name).filter(n=>!MEDIA[n]);
    if(miss.length){const{data}=await sb.from(T.media).select('name,data').in('name',miss);for(const r of data||[])MEDIA[r.name]=r.data;ls.set('studio.media',MEDIA)}}catch(e){}
- }catch(e){const c=ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};PEOPLE=ls.get('studio.people')||PEOPLE;index();READY=true}if(!READY)LFAIL=navigator.onLine?'Could not load.':'You’re offline.';toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
- finally{BUSY--}
+ }catch(e){if(READY&&quiet)return false;const c=READY?null:ls.get('studio.cache');if(c){D=c;MEDIA=ls.get('studio.media')||{};PEOPLE=ls.get('studio.people')||PEOPLE;overlay();index();READY=true}if(!READY)LFAIL=navigator.onLine?'Could not load.':'You’re offline.';toast(navigator.onLine?'Could not load: '+(e.message||e):'You’re offline. Showing the last data loaded.')}
+ return ch;
 }
 
 /* ---------- toast ---------- */
 let toastT,undoFn=null;
-function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').style.display=undo?'':'none';$('#toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').classList.remove('on'),undo?7000:3500)}
+function toast(msg,undo,label,ms){$('#tmsg').textContent=msg;$('#tundo').textContent=label||'Undo';undoFn=undo||null;$('#tundo').style.display=undo?'':'none';$('#toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').classList.remove('on'),ms||(undo?7000:3500))}
 $('#tundo').onclick=()=>{const f=undoFn;undoFn=null;$('#toast').classList.remove('on');if(f)f()};
 
 /* ---------- small renderers ---------- */
@@ -127,6 +273,12 @@ function card(p,drag){
  </div>`;
 }
 function match(p){if(!Q)return true;const q=Q.toLowerCase();return (p.name||'').toLowerCase().includes(q)||(p.notes||'').toLowerCase().includes(q)||pieceParents(p.id).some(r=>nameOf(r).toLowerCase().includes(q))||pieceRefs(p.id).some(r=>nameOf(r).toLowerCase().includes(q))}
+/* computer width: search and + live in the top row (phones keep them in the view's own bar) */
+function headTools(){
+ const s=$('#hsrch'),q=$('#hq'),b=$('#hnew');s.classList.toggle('off',TAB==='dash'||TAB==='inbox');
+ if(q.value!==Q)q.value=Q;s.classList.toggle('has',!!Q);
+ const ref=TAB==='refs';delete b.dataset.new;delete b.dataset.newref;b.dataset[ref?'newref':'new']='';b.title=ref?'New reference':'New piece';b.setAttribute('aria-label',b.title);
+}
 const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Search" value="${esc(Q)}" autocomplete="off"></label>`;
 
 /* ---------- views ---------- */
@@ -218,11 +370,11 @@ function skel(tab){
  else if(tab==='dash')h=`<div class="dbtiles">${n(4,()=>`<div class="dbtile">${skb('60%')}<br><br>${skb('80%',26)}</div>`)}</div><br>${n(6,i=>`<div class="dbrow"><div class="dbl">${skb('70px')}</div>${skb(36+(i*17)%40+'%',16)}</div>`)}`;
  else if(tab==='history'||tab==='inbox')h=skList(8);
  else h=n(2,g=>`<section class="grp"><div class="gh">${skb('130px',18)}</div><div class="gal">${n(g?4:6,i=>card(i+g*3))}</div></section>`);
- return `<div class="skel" role="status" aria-label="Loading"><div class="bar">${skb('150px',0,'big')}</div>${h}</div>`;
+ return `<div class="skel" role="status" aria-label="Loading"><div class="bar${['refs','cal','dash','history','inbox'].includes(tab)?'':' only-s'}">${skb('150px',0,'big')}</div>${h}</div>`;
 }
 function render(){
- if(REFUSED)return;
- document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#bell').setAttribute('aria-pressed',TAB==='inbox');$('#hist').hidden=!(TAB==='cal'||TAB==='history');
+ if(REFUSED)return;VSTALE=false;
+ document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===TAB));$('#hist').setAttribute('aria-pressed',TAB==='history');$('#bell').setAttribute('aria-pressed',TAB==='inbox');$('#hist').hidden=!(TAB==='cal'||TAB==='history');headTools();
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  if(LIVE&&!READY){V.innerHTML=LFAIL?`<p class="mute">${esc(LFAIL)}</p><button class="btn" data-retry>Try again</button>`:skel(TAB);return}
@@ -230,9 +382,12 @@ function render(){
  if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else if(TAB==='dash')V.innerHTML=dashView();else V.innerHTML=calendar();
  if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
+/* redraw for someone else's change, but never under a drag or behind an open page (closing it redraws) */
+let VSTALE=false;
+function renderQuiet(){if(SHEET.classList.contains('on')||V.querySelector('.dragging,.gdragging')){VSTALE=true;return}render()}
 function pipeline(){
  const ps=userSort(D.pieces.filter(match));
- return `<div class="bar"><h1>Pipeline</h1><span class="count">${ps.length} pieces</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
+ return `<div class="bar only-s"><h1>Pipeline</h1><span class="count">${ps.length} pieces</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
  ${groupOrder().map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);if(!g.length&&Q)return'';const k='p:'+s;
   return `<section class="grp ${shut.has(k)?'shut':''}" data-grp="${esc(s)}"><div class="gh" role="button" tabindex="0" aria-expanded="${shut.has(k)?'false':'true'}" draggable="true" data-gdrag="${esc(s)}" data-shut="${esc(k)}"><span class="car"></span>${stChip(s)}<span class="c">${g.length}</span></div>
   <div class="gal">${g.map(p=>card(p,true)).join('')||'<div class="empty">Nothing here.</div>'}</div></section>`}).join('')}
@@ -240,7 +395,7 @@ function pipeline(){
 }
 function board(){
  const ps=userSort(D.pieces.filter(match));
- return `<div class="bar"><h1>Board</h1><span class="count">${ps.length} pieces · drag a card to change its status</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
+ return `<div class="bar only-s"><h1>Board</h1><span class="count">${ps.length} pieces · drag a card to change its status</span><span class="sp"></span>${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
  <div class="board">${BOARD.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);
   const k='b:'+s;const sh=shut.has(k);
   return `<div class="col ${sh?'shut':''}" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico bcar" data-shut="${esc(k)}" aria-expanded="${sh?'false':'true'}" aria-label="${sh?'Open':'Close'} this column"><span class="car"></span></button><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>${foot()}`;
@@ -296,7 +451,7 @@ async function loadHist(more){
 }
 async function refresh(){
  const b=$('#refresh');if(b.classList.contains('spin'))return;b.classList.add('spin');
- try{if(TAB==='inbox'){await loadNotes();render()}else if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){if(SHEET.classList.contains('on'))flushBody();for(let i=0;i<30&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));await load();render();if(CUR&&item(CUR))drawItem()}else render()}
+ try{if(TAB==='inbox'){await loadNotes();render()}else if(TAB==='history'){HIST=null;render();await loadHist()}else if(LIVE){flushEdits();for(let i=0;i<30&&OUT.length;i++){if(HELD)await pump();await new Promise(r=>setTimeout(r,100));if(HELD)break}await load();render()}else render()}
  finally{setTimeout(()=>b.classList.remove('spin'),300)}
 }
 function openHistory(){TAB='history';saveLayout();HIST=null;render();scrollTo(0,0);loadHist()}
@@ -399,7 +554,7 @@ async function markRead(f){
 /* send the tagged person's phone alert now, once the page is saved (otherwise it goes after 30 quiet seconds) */
 async function flushPush(){
  if(!LIVE||!PUSHPEND)return;PUSHPEND=false;
- for(let i=0;i<40&&BUSY>0;i++)await new Promise(r=>setTimeout(r,100));
+ for(let i=0;i<40&&OUT.length;i++)await new Promise(r=>setTimeout(r,100));
  try{await sb.functions.invoke('studio-push',{body:{action:'flush'}})}catch(e){}
  loadNotes();
 }
@@ -456,10 +611,10 @@ async function alertsOff(quiet){if(!LIVE)return;const sub=await currentSub();if(
 const SH=$('#sh'),SHEET=$('#sheet');let CUR=null,stack=[];
 function openItem(id,push=true){
  if(!item(id)){toast('That item no longer exists.');return}
- if(push&&CUR&&CUR!==id)stack.push(CUR);CUR=id;markRead(n=>n.item_id===id);SHEET.classList.add('on');document.body.style.overflow='hidden';drawItem();SH.scrollTop=0;
+ flushEdits();if(push&&CUR&&CUR!==id)stack.push(CUR);CUR=id;markRead(n=>n.item_id===id);SHEET.classList.add('on');document.body.style.overflow='hidden';drawItem(true);SH.scrollTop=0;pollOpen();
 }
-function closeSheet(){flushBody();flushPush();SHEET.classList.remove('on');document.body.style.overflow='';CUR=null;stack=[];closePop();render()}
-function back(){flushBody();flushPush();const p=stack.pop();if(p&&item(p)){CUR=p;drawItem();SH.scrollTop=0}else closeSheet()}
+function closeSheet(lost){if(lost!==true)flushEdits();bodyDirty=false;flushPush();SHEET.classList.remove('on');document.body.style.overflow='';CUR=null;stack=[];closePop();render()}
+function back(){flushEdits();flushPush();const p=stack.pop();if(p&&item(p)){CUR=p;drawItem(true);SH.scrollTop=0;pollOpen()}else closeSheet()}
 function multiRow(label,field,opts,colors,r,kind){
  const v=r[field]||[];
  return `<div class="pl">${label}</div><div class="pv">${v.map(x=>`<span class="chip k-${colors[x]||'gray'}">${esc(x)}<button class="x" data-unset="${field}" data-val="${esc(x)}" aria-label="Remove">×</button></span>`).join('')}<button class="add" data-multi="${field}">${v.length?'+':'Add'}</button></div>`;
@@ -467,9 +622,8 @@ function multiRow(label,field,opts,colors,r,kind){
 function linkRow(label,ids,mode){
  return `<div class="pl">${label}</div><div class="pv">${ids.map(i=>`<span class="chip k-${item(i).k==='piece'?'acc':(KCOL[item(i).r.kind]||'gray')}"><button class="link" data-open="${i}" style="font-size:12px;text-decoration:none;color:inherit">${esc(nameOf(i))}</button><button class="x" data-unlink="${mode}" data-val="${i}" aria-label="Remove">×</button></span>`).join('')}<button class="add" data-link="${mode}">${ids.length?'+':'Add'}</button></div>`;
 }
-function drawItem(){
- const x=item(CUR);if(!x){closeSheet();return}const r=x.r;const isP=x.k==='piece';
- const crumbs=isP?pieceParents(r.id).map(nameOf).join(', '):pathOf(r.id).join(' › ');
+/* the properties of an open item, as rows of label (.pl) and value (.pv) */
+function propsHtml(r,isP){
  let props='';
  if(isP){
   props+=multiRow('Status','status',STATUSES,SCOL,r);
@@ -479,7 +633,7 @@ function drawItem(){
   props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
   props+=multiRow('Assigned','assigned',assignNames(),{},r);
   props+=`<div class="pl">Posting goal</div><div class="pv"><input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}"></div>`;
-  props+=`<div class="pl">Link for post</div><div class="pv"><input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Empty">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗</a>`:''}</div>`;
+  props+=`<div class="pl">Link for post</div><div class="pv"><input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Empty">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗︎</a>`:''}</div>`;
  }else{
   props+=`<div class="pl">Kind</div><div class="pv"><select data-f="kind">${Object.keys(KINDLBL).map(k=>`<option value="${k}" ${r.kind===k?'selected':''}>${KINDLBL[k]}</option>`).join('')}</select></div>`;
   props+=linkRow('Parent',parents(r.id),'tparent');
@@ -492,6 +646,10 @@ function drawItem(){
  props+=`<div class="pl">Notes</div><div class="pv"><textarea data-f="notes" rows="1" placeholder="Empty">${esc(r.notes||'')}</textarea></div>`;
  if((r.tasks||[]).length)props+=`<div class="pl">Tasks</div><div class="pv">${r.tasks.map(t=>chip(t.title,'gray')).join('')}</div>`;
  if(r.created_at)props+=`<div class="pl">Created</div><div class="pv mute">${esc(fmtD(r.created_at))}</div>`;
+ return props;
+}
+/* under the page text: postings, what is inside, where it is used */
+function extraHtml(r,isP){
  let extra='';
  if(isP){
   const ps=postsOf(r.id);
@@ -505,18 +663,87 @@ function drawItem(){
  }
  const back_=backlinks(r.id);
  if(back_.length)extra+=`<div class="sec">Mentioned in</div><div class="mini">${back_.map(i=>`<div class="mi"><button class="link" data-open="${i}">${esc(nameOf(i))}</button></div>`).join('')}</div>`;
- SH.innerHTML=`<div class="shhead"><button class="back" id="bk" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><span class="t">${isP?'Piece':KINDLBL[r.kind]||'Reference'}${crumbs?' · '+esc(crumbs):''}</span><button class="ico" id="del" data-hold="🗑" aria-label="Press and hold to delete" title="Press and hold to delete">🗑</button><button class="ico" id="cls" aria-label="Close">✕</button></div>
+ return extra;
+}
+const headText=(r,isP)=>{const c=isP?pieceParents(r.id).map(nameOf).join(', '):pathOf(r.id).join(' › ');return(isP?'Piece':KINDLBL[r.kind]||'Reference')+(c?' · '+c:'')};
+/* SHOWN, POSTED, DOCBASE: what the open page is showing, so a save knows which value the edit started from */
+let SHOWN={},POSTED={},DOCBASE='',PSIG='';
+function drawItem(full){
+ const x=item(CUR);if(!x){closeSheet();return}const r=x.r;const isP=x.k==='piece';
+ if(!full&&SH.dataset.id===CUR){drawProps(true);return}
+ SH.dataset.id=CUR;
+ SH.innerHTML=`<div class="shhead"><button class="back" id="bk" aria-label="Back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><span class="t"></span><button class="btn sm bad" id="del" data-hold="Delete" title="Press and hold to delete">Delete</button><button class="ico" id="cls" aria-label="Close">✕</button></div>
  <div class="shbody"><div class="ttl" id="ttl" contenteditable="true" spellcheck="true">${esc(r.name||'')}</div>
- <div class="props">${props}</div>
+ <div class="props" id="props"></div>
  <div class="tb" id="tb">
   <button data-cmd="p" title="Text">T</button><button data-cmd="h1" title="Heading 1">H1</button><button data-cmd="h2" title="Heading 2">H2</button><button data-cmd="h3" title="Heading 3">H3</button><span class="sep"></span>
   <button data-cmd="bold" title="Bold"><b>B</b></button><button data-cmd="italic" title="Italic"><i>I</i></button><button data-cmd="strikeThrough" title="Strike"><s>S</s></button><span class="sep"></span>
   <button data-cmd="insertUnorderedList" title="Bullets">•</button><button data-cmd="insertOrderedList" title="Numbers">1.</button><button data-cmd="blockquote" title="Quote">❝</button><button data-cmd="hr" title="Line">―</button><span class="sep"></span>
-  <button data-cmd="link" title="Link">🔗</button><button data-cmd="at" title="Link a piece or reference">@</button>
+  <button data-cmd="link" title="Link" aria-label="Link"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg></button><button data-cmd="at" title="Link a piece or reference">@</button>
  </div>
  <div class="doc" id="doc" contenteditable="true" spellcheck="true">${prepBody(r.body_html||'')}</div>
- ${extra}</div>`;
- autoGrow(SH.querySelector('textarea[data-f=notes]'));
+ <div id="extra"></div></div>`;
+ SHOWN={name:r.name||''};DOCBASE=norm(r.body_html);bodyDirty=false;drawProps(true);
+}
+/* redraws everything around the title and the text, which are left alone */
+function drawProps(force){
+ const x=item(CUR);if(!x||SH.dataset.id!==CUR)return;const r=x.r,isP=x.k==='piece';
+ const t=$('#ttl');if(t&&document.activeElement!==t&&t.textContent===SHOWN.name&&(r.name||'')!==SHOWN.name)t.textContent=SHOWN.name=r.name||'';
+ const h=headText(r,isP),p=propsHtml(r,isP),e=extraHtml(r,isP),sig=h+p+e;if(!force&&sig===PSIG)return;PSIG=sig;
+ keepView(()=>{SH.querySelector('.shhead .t').textContent=h;$('#props').innerHTML=p;$('#extra').innerHTML=e;autoGrow(SH.querySelector('textarea[data-f=notes]'))});
+ SHOWN={...r,name:SHOWN.name};POSTED=Object.fromEntries(D.posts.filter(q=>q.piece_id===CUR).map(q=>[q.id,{...q}]));
+}
+/* ---------- someone else's changes, shown in the open page ---------- */
+let PDOWN=false,composing=false;
+addEventListener('pointerdown',()=>{PDOWN=true},true);for(const t of['pointerup','pointercancel','blur'])addEventListener(t,()=>{PDOWN=false},true);
+SH.addEventListener('compositionstart',()=>{composing=true});SH.addEventListener('compositionend',()=>{composing=false});
+const inUse=()=>{const a=document.activeElement;return PDOWN||!POP.hidden||!!(a&&a.closest&&a.closest('#props,#extra')&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.matches(':focus-visible')))};
+function showRemote(){
+ const x=item(CUR);if(!x||SH.dataset.id!==CUR)return;
+ if(!inUse())drawProps();
+ const id=CUR;if(!pend(id,'body_html',OUT.find(o=>o.run))&&syncDoc(norm(x.r.body_html)))whoChanged(id).then(textClash);
+}
+/* brings the text on screen from DOCBASE to the server's S, keeping whatever was typed since */
+function syncDoc(S){
+ const d=$('#doc');if(!d||composing||S===DOCBASE)return false;
+ const cur=serialBody(d),m=cur===DOCBASE?{v:S}:mergeHtml(DOCBASE,cur,S);DOCBASE=S;
+ if(m.v!==cur)patchDoc(d,m.v);
+ bodyDirty=serialBody(d)!==S;if(bodyDirty)saveBody();return!!m.clash;
+}
+/* what the person is looking at stays at the same height */
+function keepView(f){
+ const d=$('#doc');const sel=getSelection();const c=d&&document.activeElement===d&&sel.rangeCount&&d.contains(sel.anchorNode)?(sel.anchorNode.nodeType===1?sel.anchorNode:sel.anchorNode.parentElement):null;
+ const on=SH.scrollTop>0&&d?[c&&c!==d?c:null,...d.querySelectorAll('p,div,h1,h2,h3,li,img')].filter(n=>n&&n.isConnected).map(n=>[n,n.getBoundingClientRect()]).filter(([n,r],i)=>(n===c&&i===0)||(r.bottom>100&&r.top<innerHeight)).slice(0,40):[];
+ if(SH.scrollTop>0&&d)on.push([d,d.getBoundingClientRect()]);
+ f();const a=on.find(([n])=>n.isConnected);if(a)SH.scrollTop+=a[0].getBoundingClientRect().top-a[1].top;
+}
+/* changes only the lines that differ, so the cursor and the selection stay where they are */
+function patchDoc(d,html){
+ const sel=getSelection(),n=sel.anchorNode,had=document.activeElement===d&&n&&d.contains(n);
+ const off=()=>{const r=document.createRange();r.selectNodeContents(d);r.setEnd(n,sel.anchorOffset);return r.toString().length};
+ const before=had?d.textContent:'',at=had?off():0;
+ keepView(()=>patch(d,frag(prepBody(html))));
+ if(!had||(n!==d&&n.isConnected))return;
+ const now=d.textContent;let p=0;while(p<before.length&&p<now.length&&before[p]===now[p])p++;
+ let left=Math.min(now.length,at<=p?at:Math.max(p,at+now.length-before.length));
+ const w=document.createTreeWalker(d,NodeFilter.SHOW_TEXT);let t,last=null;while((t=w.nextNode())){last=t;if(left<=t.length)break;left-=t.length}
+ if(last){const r=document.createRange();r.setStart(last,Math.min(left,last.length));r.collapse(true);sel.removeAllRanges();sel.addRange(r)}
+}
+function patch(el,src){
+ const key=g=>serialBody({innerHTML:g.map(x=>outer(x)).join('')});
+ const a=lines(el),b=lines(src),P=pairs(a.map(key),b.map(key));let i=0,j=0;
+ const swap=(ie,je)=>{const A=a.slice(i,ie),B=b.slice(j,je),next=a[ie]?a[ie][0]:null;
+  if(A.length===B.length)A.forEach((g,n)=>{const x=only(g),y=only(B[n]);if(x&&y&&outer(x,false)===outer(y,false))patch(x,y);else{for(const m of B[n])el.insertBefore(m,g[0]);g.forEach(m=>m.remove())}});
+  else{for(const g of B)for(const m of g)el.insertBefore(m,next);A.forEach(g=>g.forEach(m=>m.remove()))}};
+ for(let x=0;x<=a.length;x++){const end=x===a.length;if(!end&&P[x]<0)continue;const je=end?b.length:P[x];swap(x,je);i=x+1;j=je+1}
+}
+/* the open item is read again every few seconds; the rest every minute */
+async function pollOpen(){
+ if(!LIVE||!AUTHED||!CUR||document.visibilityState!=='visible'||HELD)return;const id=CUR,x=item(id),s0=SEQ;if(!x)return;const t=x.k==='piece'?'pieces':'refs';
+ try{const{data,error}=await sb.from(T[t]).select('*').eq('id',id).abortSignal(lim()).maybeSingle();
+  if(error||s0!==SEQ||CUR!==id||!item(id))return;if(!data){if(!OUT.some(o=>o.k==='ins'&&o.row.id===id))gone(t,id);return}
+  const r=item(id).r;let ch=false;for(const c of COLS[t])if(c in data&&!same(r[c],data[c])&&!pend(id,c)){r[c]=data[c];ch=true}
+  if(ch)saveLocal();showRemote()}catch(e){}
 }
 function autoGrow(t){if(!t)return;t.style.height='auto';t.style.height=Math.min(t.scrollHeight+2,400)+'px'}
 function backlinks(id){const out=[];const needle='data-id="'+id+'"';for(const p of D.pieces)if(p.id!==id&&(p.body_html||'').includes(needle))out.push(p.id);for(const r of D.refs)if(r.id!==id&&(r.body_html||'').includes(needle))out.push(r.id);return out}
@@ -539,8 +766,14 @@ function serialBody(el){
 }
 let bodyDirty=false;
 const saveBody=debounce(()=>flushBody(),900);
-function flushBody(){if(!bodyDirty||!CUR)return;bodyDirty=false;const d=$('#doc');const x=item(CUR);if(!d||!x)return;const h=serialBody(d);if(h.includes('data-user='))PUSHPEND=true;if(h!==x.r.body_html)put(x.k==='piece'?'pieces':'refs',{id:CUR,body_html:h})}
-const saveTitle=debounce(()=>{const e=$('#ttl');const x=item(CUR);if(!e||!x)return;const v=e.textContent.replace(/\n/g,' ');if(v!==x.r.name)put(x.k==='piece'?'pieces':'refs',{id:CUR,name:v})},600);
+function flushBody(){if(!bodyDirty||!CUR)return;bodyDirty=false;const d=$('#doc');const x=item(CUR);if(!d||!x)return;const h=serialBody(d);if(h.includes('data-user='))PUSHPEND=true;if(h!==DOCBASE){const b=DOCBASE;DOCBASE=h;put(x.k==='piece'?'pieces':'refs',{id:CUR,body_html:h},{body_html:b})}}
+function flushTitle(){const e=$('#ttl');const x=item(CUR);if(!e||!x||SH.dataset.id!==CUR)return;const v=e.textContent.replace(/\n/g,' ');if(v!==SHOWN.name){const b=SHOWN.name;SHOWN.name=v;put(x.k==='piece'?'pieces':'refs',{id:CUR,name:v},{name:b})}}
+const saveTitle=debounce(()=>flushTitle(),600);
+function saveField(t){const x=item(CUR);if(!x)return;let v=t.value;
+ if(t.matches('[data-f]')){const f=t.dataset.f;if(f==='goal_date'&&!v)v=null;if(f==='link')v=v.trim()||null;const b=SHOWN[f];if(same(b,v)||(f==='notes'&&(b||'')===v))return;SHOWN[f]=v;put(x.k==='piece'?'pieces':'refs',{id:CUR,[f]:v},{[f]:b})}
+ else{const o=POSTED[t.dataset.pid]||{},f=t.dataset.pf;v=v||null;if(same(o[f],v))return;const b=o[f];o[f]=v;put('posts',{id:t.dataset.pid,[f]:v},{[f]:b})}}
+/* everything typed and not saved yet */
+function flushEdits(){if(!item(CUR))return;const a=document.activeElement;if(a&&SH.contains(a)&&a.matches('[data-f],[data-pf]'))saveField(a);flushTitle();flushBody()}
 
 /* ---------- popovers ---------- */
 const POP=$('#pop');let popState=null;
@@ -586,7 +819,7 @@ function applyLink(u){
 }
 function linkBubble(a){
  const h=a.getAttribute('href');const url=/^(https?:|mailto:|tel:)/i.test(h)||h.startsWith('media/')||h.startsWith(CFG.media)?h:'https://'+h;
- popState={type:'bubble',a};POP.innerHTML=`<div class="oph" style="text-transform:none;letter-spacing:0;word-break:break-all">${esc(h)}</div><a class="opt" href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a><button class="opt" data-unlinktext>Remove link</button>`;placePop(a.getBoundingClientRect());
+ popState={type:'bubble',a};POP.innerHTML=`<div class="oph" style="text-transform:none;letter-spacing:0;word-break:break-all">${esc(h)}</div><a class="opt" href="${esc(url)}" target="_blank" rel="noopener">Open ↗︎</a><button class="opt" data-unlinktext>Remove link</button>`;placePop(a.getBoundingClientRect());
 }
 
 /* ---------- linking ---------- */
@@ -618,9 +851,16 @@ async function newRef(parent,name){
  if(parent)await put('tree',{parent_id:parent,child_id:id,sort:Date.now()%1e9});
  return id;
 }
+/* an item with all its links, so it can come back */
+function snapOf(id){const x=item(id);return{k:x.k,row:JSON.parse(JSON.stringify(x.r)),tree:D.tree.filter(t=>t.parent_id===id||t.child_id===id),prefs:D.prefs.filter(p=>p.piece_id===id||p.ref_id===id),rtags:D.rtags.filter(t=>t.ref_id===id||t.tag_id===id),posts:D.posts.filter(p=>p.piece_id===id),pplat:D.pplat.filter(p=>p.ref_id===id||D.posts.some(q=>q.piece_id===id&&q.id===p.posting_id))}}
+async function restore(snap){
+ if(snap.moved&&snap.moved.up)for(const c of snap.moved.kids)await drop('tree',{parent_id:snap.moved.up,child_id:c});
+ await put(snap.k==='piece'?'pieces':'refs',snap.row);
+ for(const t of snap.tree)await put('tree',t);for(const p of snap.prefs)await put('prefs',p);for(const t of snap.rtags)await put('rtags',t);for(const p of snap.posts)await put('posts',p);for(const p of snap.pplat)await put('pplat',p);
+ render();toast('Restored');
+}
 async function delItem(id){
- const x=item(id);if(!x)return;
- const snap={k:x.k,row:JSON.parse(JSON.stringify(x.r)),tree:D.tree.filter(t=>t.parent_id===id||t.child_id===id),prefs:D.prefs.filter(p=>p.piece_id===id||p.ref_id===id),rtags:D.rtags.filter(t=>t.ref_id===id||t.tag_id===id),posts:D.posts.filter(p=>p.piece_id===id),pplat:D.pplat.filter(p=>p.ref_id===id||D.posts.some(q=>q.piece_id===id&&q.id===p.posting_id))};
+ const x=item(id);if(!x)return;flushEdits();const snap=snapOf(id);
  if(x.k==='ref'&&kids(id).length){
   // children move up to this entry's parent so nothing gets lost
   const up=parents(id)[0];for(const c of kids(id)){await drop('tree',{parent_id:id,child_id:c});if(up)await put('tree',{parent_id:up,child_id:c,sort:Date.now()%1e9})}
@@ -633,12 +873,7 @@ async function delItem(id){
  for(const t of snap.rtags)await drop('rtags',{ref_id:t.ref_id,tag_id:t.tag_id});
  await drop(x.k==='piece'?'pieces':'refs',{id});
  closeSheet();
- toast(`Deleted “${(snap.row.name||'Untitled').slice(0,40)}”`,async()=>{
-  if(snap.moved&&snap.moved.up)for(const c of snap.moved.kids)await drop('tree',{parent_id:snap.moved.up,child_id:c});
-  await put(snap.k==='piece'?'pieces':'refs',snap.row);
-  for(const t of snap.tree)await put('tree',t);for(const p of snap.prefs)await put('prefs',p);for(const t of snap.rtags)await put('rtags',t);for(const p of snap.posts)await put('posts',p);for(const p of snap.pplat)await put('pplat',p);
-  render();toast('Restored');
- });
+ toast(`Deleted “${(snap.row.name||'Untitled').slice(0,40)}”`,()=>restore(snap));
 }
 
 /* ---------- editor behaviour ---------- */
@@ -684,6 +919,8 @@ document.getElementById('bell').addEventListener('click',()=>{if(TAB==='inbox'){
 document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;PREVTAB=TAB;saveLayout();render();scrollTo(0,0)});
 V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
+$('#hq').addEventListener('input',e=>{Q=e.target.value;render()});
+$('#hq').addEventListener('keydown',e=>{if(e.key!=='Escape')return;e.stopPropagation();if(Q){Q='';render()}else e.target.blur()});
 document.addEventListener('click',async e=>{
  const t=e.target;
  if(!POP.hidden&&!POP.contains(t)&&!t.closest('[data-multi],[data-link],[data-plat]'))closePop();
@@ -696,7 +933,7 @@ document.addEventListener('click',async e=>{
   return;
  }
  const doc=t.closest('#doc');
- if(doc){const a=t.closest('a');if(a){e.preventDefault();if(a.dataset.user)return;if(a.classList.contains('mention')&&a.dataset.id){flushBody();openItem(a.dataset.id)}else if(a.getAttribute('href'))linkBubble(a)}return}
+ if(doc){const a=t.closest('a');if(a){e.preventDefault();if(a.dataset.user)return;if(a.classList.contains('mention')&&a.dataset.id)openItem(a.dataset.id);else if(a.getAttribute('href'))linkBubble(a)}return}
  if(t.closest('#bk')){back();return}
  if(t.closest('#cls')){closeSheet();return}
  if(t===SHEET){closeSheet();return}
@@ -714,7 +951,7 @@ document.addEventListener('click',async e=>{
  const nu=t.closest('[data-new-under]');if(nu){const id=await newPiece('',nu.dataset.newUnder);openItem(id);setTimeout(()=>$('#ttl')&&$('#ttl').focus(),30);return}
  const nw=t.closest('[data-new]');if(nw){const id=await newPiece(nw.dataset.new,null);render();openItem(id,false);setTimeout(()=>$('#ttl')&&$('#ttl').focus(),30);return}
  const nr=t.closest('[data-newref]');if(nr){const id=await newRef(null,'');render();openItem(id,false);setTimeout(()=>$('#ttl')&&$('#ttl').focus(),30);return}
- const op=t.closest('[data-open]');if(op&&op.dataset.open){if(SHEET.classList.contains('on'))flushBody();openItem(op.dataset.open,SHEET.classList.contains('on'));return}
+ const op=t.closest('[data-open]');if(op&&op.dataset.open){openItem(op.dataset.open,SHEET.classList.contains('on'));return}
  const sh=t.closest('[data-shut]');if(sh){const k=sh.dataset.shut;shut.has(k)?shut.delete(k):shut.add(k);saveLayout();render();return}
  const tg=t.closest('[data-tog]');if(tg){const k=tg.dataset.tog;open.has(k)?open.delete(k):open.add(k);saveLayout();render();return}
  if(t.closest('[data-collapse]')){open.clear();saveLayout();render();return}
@@ -740,9 +977,7 @@ SH.addEventListener('input',e=>{
  if(t.matches('textarea[data-f]'))autoGrow(t);
 });
 SH.addEventListener('change',e=>{
- const t=e.target;const x=item(CUR);if(!x)return;
- if(t.matches('[data-f]')){const f=t.dataset.f;let v=t.value;if(f==='goal_date'&&!v)v=null;if(f==='link')v=v.trim()||null;put(x.k==='piece'?'pieces':'refs',{id:CUR,[f]:v});if(f==='link'||f==='kind')drawItem();return}
- if(t.matches('[data-pf]')){put('posts',{id:t.dataset.pid,[t.dataset.pf]:t.value||null});return}
+ const t=e.target;if(!t.matches('[data-f],[data-pf]'))return;saveField(t);if(t.dataset.f==='link'||t.dataset.f==='kind')drawItem();
 });
 SH.addEventListener('keydown',e=>{
  if(e.target.id==='ttl'&&e.key==='Enter'){e.preventDefault();$('#doc').focus();return}
@@ -895,8 +1130,8 @@ function showRefused(email){
 }
 async function signedIn(s){if(AUTHED&&EMAIL===s.user.email)return;
  if(!(await allowed('studio'))){REFUSED=true;AUTHED=false;EMAIL='';try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}showRefused(s.user.email);return}
- REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');render();await load();render();routeHash()}
-async function signOut(){closeSheet();await alertsOff(true);try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;READY=false;NREADY=false;LFAIL='';EMAIL='';NOTES=[];setBadge();applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
+ REFUSED=false;AUTHED=true;EMAIL=s.user.email||'';loadLayout();document.body.classList.remove('out');render();await adoptOut();if(OUT.length)await pump();await load();render();routeHash()}
+async function signOut(){closeSheet();if(OUT.length)await Promise.race([pump(),new Promise(r=>setTimeout(r,5000))]);keepOut();OUT=[];HELD=false;await alertsOff(true);try{await sb.auth.signOut({scope:'local'})}catch(e){}AUTHED=false;READY=false;NREADY=false;LFAIL='';EMAIL='';NOTES=[];setBadge();applyLayout({});try{localStorage.removeItem('studio.cache');localStorage.removeItem('studio.media')}catch(e){}MEDIA={};D={pieces:[],refs:[],tree:[],prefs:[],rtags:[],posts:[],pplat:[],template:''};index();showLogin()}
 function routeHash(){const m=location.hash.match(/^#(piece|ref)\/([0-9a-f-]{36})$/);if(m&&item(m[2]))openItem(m[2],false)}
 async function boot(){
  if(!LIVE){
@@ -907,10 +1142,11 @@ async function boot(){
  let s=null;if(!link){try{const{data}=await sb.auth.getSession();s=data&&data.session}catch(e){}}
  if(link){}else if(s)signedIn(s);else if(ls.get('studio.cache')&&!navigator.onLine){D=ls.get('studio.cache');index();AUTHED=READY=true;render();toast('You’re offline. Showing the last data loaded.')}else showLogin();
  sb.auth.onAuthStateChange((ev,ss)=>{if(!SETPW&&!REFUSED&&ss&&(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!AUTHED)setTimeout(()=>signedIn(ss),0)});
- document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}});
- setInterval(async()=>{if(document.visibilityState==='visible'&&AUTHED&&!SHEET.classList.contains('on')&&!BUSY){await load();render()}},60000);
+ const tick=async()=>{if(document.visibilityState!=='visible'||!AUTHED)return;if(OUT.length)await pump();const ch=await load(true);if(ch||VSTALE)renderQuiet()};
+ document.addEventListener('visibilitychange',tick);addEventListener('online',tick);setInterval(tick,60000);
+ setInterval(pollOpen,8000);setInterval(()=>{if(HELD&&AUTHED)pump()},15000);
  setInterval(()=>{if(document.visibilityState==='visible'&&AUTHED)loadNotes()},20000);
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushBody();flushPush()}});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flushEdits();flushPush()}});
  addEventListener('hashchange',()=>{if(AUTHED)routeHash()});
  if(LIVE&&'serviceWorker' in navigator){
   const had=!!navigator.serviceWorker.controller;let reloaded=false;
@@ -919,6 +1155,6 @@ async function boot(){
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{REG=reg;document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})})}).catch(()=>{});
  }
 }
-addEventListener('beforeunload',()=>flushBody());
+addEventListener('beforeunload',()=>flushEdits());addEventListener('pagehide',()=>flushEdits());
 boot();
 }
