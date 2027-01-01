@@ -615,12 +615,18 @@ function openItem(id,push=true){
 }
 function closeSheet(lost){if(lost!==true)flushEdits();bodyDirty=false;flushPush();SHEET.classList.remove('on');document.body.style.overflow='';CUR=null;stack=[];closePop();render()}
 function back(){flushEdits();flushPush();const p=stack.pop();if(p&&item(p)){CUR=p;drawItem(true);SH.scrollTop=0;pollOpen()}else closeSheet()}
+/* one property. mt = empty: on a computer it shows a grey + (phones show the field itself) */
+const prow_=(key,label,val,empty)=>`<div class="pr${empty?' mt':''}" data-p="${key}"><div class="pl">${label}</div><div class="pv">${val}</div></div>`;
+const addB=(attr,label,more)=>`<button class="add${more?' more':''}" ${attr} aria-label="Add: ${label}" title="Add">${more?'+':'Add'}</button>`;
+/* a date, link or notes field; its + only shows on a computer, when it is empty */
+const fieldP=(key,label,html,v)=>prow_(key,label,`<button class="add pick" data-pick aria-label="Add: ${label}" title="Add">+</button>${html}`,!v);
+function whoChip(x){const p=PEOPLE.find(q=>q.assign===x);const src=AVATAR[x]&&mediaSrc(AVATAR[x]);return `${src?`<img class="av" src="${src}" alt="">`:`<span class="avtxt">${esc((p?p.name:x).slice(0,1).toUpperCase())}</span>`}<span class="fn">${esc(x)}</span><span class="sn">${esc(p?p.name:x)}</span>`}
 function multiRow(label,field,opts,colors,r,kind){
  const v=r[field]||[];
- return `<div class="pl">${label}</div><div class="pv">${v.map(x=>`<span class="chip k-${colors[x]||'gray'}">${esc(x)}<button class="x" data-unset="${field}" data-val="${esc(x)}" aria-label="Remove">×</button></span>`).join('')}<button class="add" data-multi="${field}">${v.length?'+':'Add'}</button></div>`;
+ return prow_(field,label,`${v.map(x=>`<span class="chip${field==='assigned'?' who':''} k-${colors[x]||'gray'}">${field==='assigned'?whoChip(x):esc(x)}<button class="x" data-unset="${field}" data-val="${esc(x)}" aria-label="Remove ${esc(x)}">×</button></span>`).join('')}${addB(`data-multi="${field}"`,label,v.length)}`,!v.length);
 }
 function linkRow(label,ids,mode){
- return `<div class="pl">${label}</div><div class="pv">${ids.map(i=>`<span class="chip k-${item(i).k==='piece'?'acc':(KCOL[item(i).r.kind]||'gray')}"><button class="link" data-open="${i}" style="font-size:12px;text-decoration:none;color:inherit">${esc(nameOf(i))}</button><button class="x" data-unlink="${mode}" data-val="${i}" aria-label="Remove">×</button></span>`).join('')}<button class="add" data-link="${mode}">${ids.length?'+':'Add'}</button></div>`;
+ return prow_(mode,label,`${ids.map(i=>`<span class="chip k-${item(i).k==='piece'?'acc':(KCOL[item(i).r.kind]||'gray')}"><button class="link" data-open="${i}" style="font-size:12px;text-decoration:none;color:inherit">${esc(nameOf(i))}</button><button class="x" data-unlink="${mode}" data-val="${i}" aria-label="Remove ${esc(nameOf(i))}">×</button></span>`).join('')}${addB(`data-link="${mode}"`,label,ids.length)}`,!ids.length);
 }
 /* the properties of an open item, as rows of label (.pl) and value (.pv) */
 function propsHtml(r,isP){
@@ -632,10 +638,10 @@ function propsHtml(r,isP){
   props+=multiRow('Rating','rating',RATINGS,RCOL,r);
   props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
   props+=multiRow('Assigned','assigned',assignNames(),{},r);
-  props+=`<div class="pl">Posting goal</div><div class="pv"><input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}"></div>`;
-  props+=`<div class="pl">Link for post</div><div class="pv"><input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Empty">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗︎</a>`:''}</div>`;
+  props+=fieldP('goal_date','Posting goal',`<input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}">`,r.goal_date);
+  props+=fieldP('link','Link for post',`<input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Empty">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗︎</a>`:''}`,r.link);
  }else{
-  props+=`<div class="pl">Kind</div><div class="pv"><select data-f="kind">${Object.keys(KINDLBL).map(k=>`<option value="${k}" ${r.kind===k?'selected':''}>${KINDLBL[k]}</option>`).join('')}</select></div>`;
+  props+=prow_('kind','Kind',`<select data-f="kind">${Object.keys(KINDLBL).map(k=>`<option value="${k}" ${r.kind===k?'selected':''}>${KINDLBL[k]}</option>`).join('')}</select>`);
   props+=linkRow('Parent',parents(r.id),'tparent');
   props+=multiRow('Rating','rating',RATINGS,RCOL,r);
   if((r.status||[]).length)props+=multiRow('Status','status',STATUSES,SCOL,r);
@@ -643,9 +649,9 @@ function propsHtml(r,isP){
   if((r.assigned||[]).length)props+=multiRow('Assigned','assigned',assignNames(),{},r);
   props+=linkRow('Tags',tagsOf(r.id),'rtag');
  }
- props+=`<div class="pl">Notes</div><div class="pv"><textarea data-f="notes" rows="1" placeholder="Empty">${esc(r.notes||'')}</textarea></div>`;
- if((r.tasks||[]).length)props+=`<div class="pl">Tasks</div><div class="pv">${r.tasks.map(t=>chip(t.title,'gray')).join('')}</div>`;
- if(r.created_at)props+=`<div class="pl">Created</div><div class="pv mute">${esc(fmtD(r.created_at))}</div>`;
+ props+=fieldP('notes','Notes',`<textarea data-f="notes" rows="1" placeholder="Empty">${esc(r.notes||'')}</textarea>`,r.notes);
+ if((r.tasks||[]).length)props+=prow_('tasks','Tasks',`${r.tasks.map(t=>chip(t.title,'gray')).join('')}`);
+ if(r.created_at)props+=prow_('created','Created',`${esc(fmtD(r.created_at))}`);
  return props;
 }
 /* under the page text: postings, what is inside, where it is used */
@@ -940,6 +946,7 @@ document.addEventListener('click',async e=>{
  if(t.closest('#del')){delItem(CUR);return}
  const tb=t.closest('[data-cmd]');if(tb){e.preventDefault();cmd(tb.dataset.cmd);return}
  const ml=t.closest('[data-multi]');if(ml){multiPop(ml.dataset.multi,ml);return}
+ const pi=t.closest('[data-pick]');if(pi){const row=pi.closest('.pr'),i=row.querySelector('[data-f]');row.classList.add('ed');i.focus();autoGrow(i.matches('textarea')?i:null);if(i.type==='date')try{i.showPicker()}catch(_){}return}
  const un=t.closest('[data-unset]');if(un){toggleMulti(un.dataset.unset,un.dataset.val);drawItem();return}
  const lk=t.closest('[data-link]');if(lk){const mode=lk.dataset.link;pickPop(lk.getBoundingClientRect(),['ref'],o=>linkTo(mode,o.id),{create:'ref'});return}
  const ul=t.closest('[data-unlink]');if(ul){unlink(ul.dataset.unlink,ul.dataset.val);return}
@@ -979,6 +986,7 @@ SH.addEventListener('input',e=>{
 SH.addEventListener('change',e=>{
  const t=e.target;if(!t.matches('[data-f],[data-pf]'))return;saveField(t);if(t.dataset.f==='link'||t.dataset.f==='kind')drawItem();
 });
+SH.addEventListener('focusout',e=>{const row=e.target.matches('[data-f]')&&e.target.closest('.pr');if(row&&!row.matches('[data-p=kind]')){row.classList.toggle('mt',!e.target.value);row.classList.remove('ed')}});
 SH.addEventListener('keydown',e=>{
  if(e.target.id==='ttl'&&e.key==='Enter'){e.preventDefault();$('#doc').focus();return}
  if(e.target.id==='doc'&&popState&&popState.at){

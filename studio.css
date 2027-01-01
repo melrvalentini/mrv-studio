@@ -274,21 +274,86 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 .skel .card,.skel .tr,.skel .day,.skel .mi{pointer-events:none}
 .skel .card{min-height:86px;gap:10px}
 .skel .sk.big{height:26px;border-radius:8px}
-/* top row, computer width: search opens from its icon, + beside the round buttons */
+/* phones: the properties are one list, as label and field */
+.pr{display:contents}
+.pr .pick,.who .av,.who .avtxt,.who .sn{display:none}
+.pr[data-p=created] .pv{color:var(--mute)}
 #hsrch,#hnew{display:none}
+
+/* ---------- computer width ---------- */
 @media(min-width:761px){
- #hsrch{display:flex;margin-left:auto;flex:none;gap:0;height:42px;padding:0 10px;border-color:var(--line);background:var(--soft);cursor:pointer}
- #hsrch svg{flex:none}
- #hsrch input{width:0;padding:0;opacity:0;cursor:pointer;transition:width .18s ease,opacity .18s ease}
- #hsrch:hover,#hsrch:focus-within,#hsrch.has{color:var(--ink);border-color:var(--edge)}
- #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:190px;padding-left:8px;opacity:1;cursor:text}
+ /* top row: menu, logo in the middle, buttons */
+ header{--h:36px;min-height:58px;padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:8px;flex-wrap:nowrap;gap:6px}
+ .appic{display:none}
+ .brand{position:absolute;left:50%;bottom:0;height:58px;transform:translateX(-50%);flex-direction:column;justify-content:center;gap:5px}
+ .brand svg{height:17px}
+ .brand span{font-size:13px;line-height:1}
+ nav.tabs{order:-1;margin:0;gap:2px;padding:3px;background:none;border:1px solid var(--line);border-radius:999px;flex:none}
+ nav.tabs svg{display:none}
+ nav.tabs button{padding:0 16px;min-height:30px;font-size:13.5px;color:#8a867f;border-radius:999px}
+ nav.tabs button:hover{color:var(--ink)}
+ nav.tabs button[aria-pressed=true]{background:var(--ink);color:#111}
+ #hist,#refresh,#bell{width:var(--h);height:var(--h);border-color:transparent;background:none}
+ #hist svg,#refresh svg,#bell svg{width:19px;height:19px}
+ #hist:hover,#refresh:hover,#bell:hover,#hist[aria-pressed=true],#bell[aria-pressed=true]{background:var(--soft);border-color:transparent}
+ #bellc{top:-2px;right:-3px}
+ #hnew{display:grid;width:34px;height:34px;font-size:20px;background:var(--ink);margin-left:4px}
+ /* search is an icon until the mouse or the keyboard is on it, and stays open while it holds text */
+ #hsrch{display:flex;position:relative;margin-left:auto;flex:none;gap:0;min-height:var(--h);height:var(--h);padding:0 8px;border-color:transparent;cursor:pointer}
+ #hsrch svg{flex:none;width:19px;height:19px}
+ #hsrch input{width:0;padding:0;opacity:0;font-size:14px;cursor:pointer;transition:width .18s ease,opacity .18s ease}
+ #hsrch:hover,#hsrch:focus-within,#hsrch.has{color:var(--ink);background:var(--soft);border-color:var(--line)}
+ #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:180px;padding-left:8px;opacity:1;cursor:text}
  #hsrch.off{visibility:hidden}
- #hsrch+nav.tabs{margin-left:0}
- #hnew{display:grid}
  main .only-s,main .bar .srch,main .bar .plus{display:none}
  body.out #hsrch,body.out #hnew{display:none}
+
+ /* properties: two columns, always all there */
+ .props{--dim:#77736c;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 36px;align-items:start;margin-bottom:4px}
+ .pr{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:start;min-height:31px}
+ .pr[data-p=status]{order:1}.pr[data-p=assigned]{order:2}.pr[data-p=pref]{order:3}.pr[data-p=rating]{order:4}.pr[data-p=post_period]{order:5}.pr[data-p=goal_date]{order:6}.pr[data-p=pparent]{order:7}.pr[data-p=link]{order:8}
+ .pr[data-p=tasks]{order:10}.pr[data-p=notes]{order:11}.pr[data-p=created]{order:12}
+ .pr[data-p=tasks],.pr[data-p=notes],.pr[data-p=created]{grid-column:1/-1}
+ .props .pl{color:var(--dim);font-size:13.5px;line-height:31px;padding:0}
+ .props .pv{min-height:31px;padding:3px 0}
+ .props .chip{position:relative;font-size:13px;padding:2px 9px;border-radius:7px;line-height:1.55;max-width:100%}
+ .props .chip .link{font-size:13px!important;overflow:hidden;text-overflow:ellipsis}
+ .props .who{background:var(--bg);color:var(--ink);padding-left:0;font-size:13.5px;gap:7px}
+ .who .av,.who .avtxt{width:22px;height:22px}.who .av{display:block}.who .avtxt{display:inline-grid}.who .fn{display:none}.who .sn{display:inline}
+ .props .add{border:0;border-radius:6px;min-width:25px;height:25px;padding:0 7px 0 0;font-size:0;font-weight:400;color:var(--dim);text-align:left}
+ .props .add::before{content:'+';font-size:17px;line-height:25px;font-weight:400}
+ .props .add:hover{color:var(--ink)}
+ .props .add.more{padding:0 7px}
+ .props input,.props select{height:25px;padding:0 8px!important;margin-left:-8px;font-size:13.5px!important}
+ .props select{width:auto}
+ .props input[type=date]{width:auto}
+ .props input[type=url]{flex:1;text-overflow:ellipsis;text-decoration:underline;text-decoration-color:var(--edge);color:var(--mute)}
+ .props .pv>a.ico{height:25px;width:25px}
+ /* empty date, link, notes: the +, then the field once it is pressed */
+ .pr.mt:not(.ed) .pick{display:block}
+ .pr.mt:not(.ed) .pick~*{display:none}
+ .pr[data-p=notes]:not(.mt){display:block;margin-top:6px}
+ .pr[data-p=notes]:not(.mt) .pl{display:none}
+ .props textarea{display:block;margin:0 -8px;padding:5px 8px;width:calc(100% + 16px)!important;max-width:none;flex:none;font-size:14px!important;line-height:1.5!important;color:#b9b4ab!important;resize:none!important}
+ .pr[data-p=created]{display:flex;gap:6px;min-height:0;font-size:12px;color:#5d5a54;margin-top:4px}
+ .pr[data-p=created] .pl,.pr[data-p=created] .pv{font-size:12px;line-height:20px;min-height:0;padding:0;color:inherit}
 }
-@media(min-width:761px) and (max-width:1180px){.brand svg,.brand span{display:none}}
+/* with a mouse, the small × and the + after a value wait for it */
+@media(min-width:761px) and (hover:hover){
+ .props .chip .x{position:absolute;right:0;top:0;bottom:0;padding:0 7px 0 5px;background:inherit;border-radius:inherit;opacity:0}
+ .props .chip:hover .x,.props .chip .x:focus-visible{opacity:1}
+ .props .add.more{opacity:0}
+ .pr:hover .add.more,.props .add.more:focus-visible{opacity:1}
+}
+/* narrower windows: the logo sits between the two sides, and search opens under its icon */
+@media(min-width:761px) and (max-width:1139px){
+ nav.tabs button{padding:0 11px;font-size:13px}
+ .brand{position:static;transform:none;height:auto;margin:0 auto;flex:none}
+ .brand svg{height:clamp(11px,1.55vw,17px)}
+ #hsrch{margin-left:0}
+ #hsrch input{position:absolute;top:100%;right:0;height:38px;border-radius:10px;background:var(--panel);transition:none;pointer-events:none}
+ #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:220px;padding:0 12px;border:1px solid var(--edge);pointer-events:auto}
+}
 /* dashboard */
 .dash{--dbpre:#4a86e8;--dblaunch:#3fb950;max-width:1100px}
 .dash .pre{--c:var(--dbpre)}.dash .launch{--c:var(--dblaunch)}.dash .open{--c:var(--mute)}.dash .bank{--c:var(--edge)}
