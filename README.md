@@ -2,7 +2,7 @@
 
 Content planning for VALENTINI: pieces, references and posting dates. It replaces the Notion content workspace.
 
-- **Pipeline**: pieces grouped by status, as rows of cards.
+- **Pipeline**: pieces grouped by status, as rows of cards. The small arrows at the top left fold or open every group.
 - **Board**: status columns. Drag a card to change its status. The arrow beside a column's + closes or opens it.
 - **Reference**: the nested tree of ideas, series, strategy and references.
 - **Calendar**: posting dates and goal dates.

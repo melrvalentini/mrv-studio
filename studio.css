@@ -20,9 +20,10 @@ nav.tabs button[aria-pressed=true]{background:var(--line);color:var(--ink)}
 nav.tabs svg{width:18px;height:18px}
 body.out nav.tabs{display:none}
 main{padding:14px max(16px,env(safe-area-inset-right,0px)) 110px max(16px,env(safe-area-inset-left,0px))}
+.bar .seg{margin:0}
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}
-.bar h1{font-size:28px;line-height:1.1;margin:0;font-weight:600}
-.bar .count{color:var(--mute);font-size:14px}
+/* page names: for screen readers only, the menu shows where you are */
+.vh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .sp{flex:1}
 .srch{display:flex;align-items:center;gap:6px;border:1px solid var(--edge);border-radius:999px;padding:0 12px;min-height:40px;color:var(--mute)}
 .srch input{border:0;background:none;outline:none;width:170px;font-size:16px;color:var(--ink);padding:6px 0}
@@ -117,15 +118,6 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) 110px max(16px,env(sa
 .shbody{padding:18px clamp(16px,5vw,64px)}
 .ttl{font-size:clamp(26px,4vw,36px);font-weight:700;line-height:1.15;margin:4px 0 14px;outline:none;border:0;background:none;width:100%;padding:0;resize:none;overflow:hidden;display:block}
 .ttl:empty::before{content:'Untitled';color:var(--edge)}
-.props{display:grid;grid-template-columns:150px minmax(0,1fr);gap:2px 10px;margin-bottom:10px;font-size:14px}
-.props .pl{color:var(--mute);padding:6px 0;display:flex;align-items:center;gap:6px}
-.props .pv{padding:3px 0;display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-height:34px}
-.pv input[type=text],.pv input[type=url],.pv input[type=date],.pv textarea,.pv select{border:1px solid transparent;background:none;border-radius:8px;padding:5px 8px;font-size:15px;width:100%;color:var(--ink)}
-.pv input:hover,.pv textarea:hover,.pv select:hover{background:var(--soft)}
-.pv input:focus,.pv textarea:focus,.pv select:focus{background:var(--soft);border-color:var(--edge);outline:none}
-.pv textarea{resize:vertical;min-height:34px;line-height:1.4}
-.pv .add{border:1px dashed var(--edge);background:none;border-radius:6px;color:var(--mute);font-size:12px;padding:1px 8px;line-height:1.6}
-.pv .add:hover{color:var(--ink);border-color:var(--mute)}
 .link{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-decoration-color:var(--edge);cursor:pointer;font-size:14px;text-align:left}
 .chip .x{border:0;background:none;padding:0 0 0 2px;color:inherit;opacity:.6;font-size:13px;line-height:1}
 .chip .x:hover{opacity:1}
@@ -246,6 +238,10 @@ body.out #hist,body.out #refresh,body.out #bell,#hist[hidden]{display:none}
 .nd{width:8px;height:8px;border-radius:50%;background:var(--acc);display:inline-block}
 @media(max-width:760px){
  #refresh{margin-left:auto}
+ .bar{margin:0 0 12px;flex-wrap:nowrap}
+ .bar .srch{flex:1}
+ .bar .srch input{width:100%}
+ .bar .btn{flex:none}
  .hd{grid-template-columns:1fr;gap:2px}
  .hk{padding-top:6px}
  nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));justify-content:space-around;z-index:30}
@@ -253,7 +249,6 @@ body.out #hist,body.out #refresh,body.out #bell,#hist[hidden]{display:none}
  nav.tabs svg{width:22px;height:22px}
  #sh{border-left:0}
  #toast{bottom:calc(80px + env(safe-area-inset-bottom,0px))}
- .props{grid-template-columns:110px minmax(0,1fr)}
  .doc .column-list{flex-direction:column;gap:0}
  .col{flex-basis:82vw}
  .day{min-height:76px}.ev{font-size:11px;padding:1px 4px}
@@ -273,11 +268,79 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 @media(prefers-reduced-motion:reduce){.skel{animation:none}}
 .skel .card,.skel .tr,.skel .day,.skel .mi{pointer-events:none}
 .skel .card{min-height:86px;gap:10px}
-.skel .sk.big{height:26px;border-radius:8px}
-/* phones: the properties are one list, as label and field */
-.pr{display:contents}
-.pr .pick,.who .av,.who .avtxt,.who .sn{display:none}
-.pr[data-p=created] .pv{color:var(--mute)}
+/* fold all: at the top left of the list; group names leave room for it */
+.pipe{position:relative}
+.pipe .gh{margin-left:24px}
+.foldall{position:absolute;left:0;top:0;z-index:1;width:22px;height:30px;border:0;background:none;padding:0;color:var(--mute);display:grid;place-items:center}
+.foldall::after{content:'';position:absolute;inset:-6px -2px -4px -14px}
+.foldall:hover{color:var(--ink)}
+.pipe:has(.dragging,.gdragging) .foldall{pointer-events:none}
+
+/* ---------- properties: two columns, always all there ---------- */
+.props{--dim:#8a867f;--off:#4b4842;--rh:31px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 36px;align-items:start;margin-bottom:4px;font-size:13.5px}
+.pr{position:relative;display:grid;grid-template-columns:96px minmax(0,1fr);align-items:start;min-height:var(--rh)}
+.pl{color:var(--dim);line-height:var(--rh)}
+.pv{min-height:var(--rh);padding:3px 0;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.pr[data-p=tasks],.pr[data-p=notes]:not(.mt),.pr[data-p=notes].ed,.pr[data-p=created],.pr[data-p=posts]:not(.mt){grid-column:1/-1}
+/* empty: darker, until the mouse or the keyboard is on it */
+.pr.mt:not(.ed) .pl,.pr.mt:not(.ed) .add{color:var(--off)}
+.pr.mt:not(.ed):hover .pl,.pr.mt:not(.ed):focus-within .pl{color:var(--dim)}
+.pr.mt:not(.ed):hover .add,.pr.mt .add:focus-visible{color:var(--ink)}
+.props .chip{position:relative;font-size:13px;padding:2px 9px;border-radius:7px;line-height:1.55;max-width:100%}
+.props .chip .link{font-size:13px!important;overflow:hidden;text-overflow:ellipsis}
+.props .who{background:var(--bg);color:var(--ink);padding-left:0;font-size:13.5px;gap:7px}
+.who .av,.who .avtxt{width:22px;height:22px}
+.pv .add{border:0;background:none;border-radius:6px;min-width:25px;height:25px;padding:0 7px 0 0;font-size:0;color:var(--dim);text-align:left}
+.pv .add::before{content:'+';font-size:17px;line-height:25px;font-weight:400}
+.pv .add:hover{color:var(--ink)}
+.pv .add.more{padding:0 7px}
+.pv input,.pv textarea,.pv select{border:1px solid transparent;background:none;border-radius:8px;height:25px;padding:0 8px;margin-left:-8px;font-size:13.5px;color:var(--ink);outline:none}
+.pv input:hover,.pv textarea:hover,.pv select:hover{background:var(--soft)}
+.pv input:focus,.pv textarea:focus,.pv select:focus{background:var(--soft);border-color:var(--edge)}
+.pv input[type=url]{flex:1;text-overflow:ellipsis;text-decoration:underline;text-decoration-color:var(--edge);color:var(--mute)}
+.pv>a.ico{height:25px;width:25px}
+/* empty date, link, notes: the +, then the field once it is pressed */
+.pv .pick{display:none}
+.pr.mt:not(.ed) .pick{display:block}
+.pr.mt:not(.ed) .pick~*{display:none}
+.pr[data-p=notes]:not(.mt){display:block;margin-top:6px}
+.pr[data-p=notes]:not(.mt) .pl{display:none}
+.pv textarea{display:block;height:auto;margin:0 -8px;padding:5px 8px;width:calc(100% + 16px);flex:none;font-size:14px;line-height:1.5;color:#b9b4ab;resize:none}
+.pr[data-p=created]{display:flex;gap:6px;min-height:0;font-size:12px;margin-top:4px}
+.pr[data-p=created] .pl,.pr[data-p=created] .pv{line-height:20px;min-height:0;padding:0;color:#5d5a54}
+/* postings */
+.po{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;width:100%}
+.po input,.po select{background:var(--soft);margin:0;padding:0 7px}
+.po select{border-radius:7px;font-size:13px;font-weight:500}
+.po select[class]{color:var(--c,inherit)}
+.po select.k-yellow{color:var(--run)}.po select.k-red{color:var(--bad)}.po select.k-green{color:var(--ok)}
+.po .where{border:0;background:none;color:var(--dim);font-size:13px;padding:2px 4px;border-radius:6px}
+.po .where:hover{color:var(--ink)}
+.po .ico{width:25px;height:25px}
+.po:last-of-type{width:auto}
+/* with a mouse, the small × and the + after a value wait for it */
+@media(hover:hover){
+ .props .chip .x{position:absolute;right:0;top:0;bottom:0;padding:0 7px 0 5px;background:inherit;border-radius:inherit;opacity:0}
+ .props .chip:hover .x,.props .chip .x:focus-visible{opacity:1}
+ .pv .add.more{opacity:0}
+ .pr:hover .add.more,.pv .add.more:focus-visible{opacity:1}
+}
+/* phone: two columns still, with each name above its value */
+@media(max-width:760px){
+ .props{--rh:32px;--off:#59554e;gap:4px 14px}
+ .pr{display:block;min-height:54px}
+ .pr .pl{font-size:12px;line-height:18px}
+ .pr.mt .add::after{content:'';position:absolute;inset:0}
+ .pv .add.more{position:absolute;right:0;top:-7px;width:44px;height:32px;padding:0;text-align:center}
+ .pv .add::before{font-size:19px}
+ .pv input,.pv textarea,.pv select{height:32px;font-size:16px}
+ .props .chip .x{padding:4px 2px 4px 5px}
+ .pr[data-p=created]{display:flex}
+ .po,.po:last-of-type{position:relative;width:100%;padding-right:44px}
+ .po select{font-size:16px}.po .where{padding:6px}
+ .po .ico{position:absolute;right:0;top:0;width:44px;height:32px}
+ .calh{flex-wrap:wrap}.calh .btn{flex:none}
+}
 #hsrch,#hnew{display:none}
 
 /* ---------- computer width ---------- */
@@ -305,45 +368,9 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
  #hsrch:hover,#hsrch:focus-within,#hsrch.has{color:var(--ink);background:var(--soft);border-color:var(--line)}
  #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:180px;padding-left:8px;opacity:1;cursor:text}
  #hsrch.off{visibility:hidden}
+ main .bar .btn{min-height:30px;padding:2px 10px;font-size:13px}
  main .only-s,main .bar .srch,main .bar .plus{display:none}
  body.out #hsrch,body.out #hnew{display:none}
-
- /* properties: two columns, always all there */
- .props{--dim:#77736c;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 36px;align-items:start;margin-bottom:4px}
- .pr{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:start;min-height:31px}
- .pr[data-p=status]{order:1}.pr[data-p=assigned]{order:2}.pr[data-p=pref]{order:3}.pr[data-p=rating]{order:4}.pr[data-p=post_period]{order:5}.pr[data-p=goal_date]{order:6}.pr[data-p=pparent]{order:7}.pr[data-p=link]{order:8}
- .pr[data-p=tasks]{order:10}.pr[data-p=notes]{order:11}.pr[data-p=created]{order:12}
- .pr[data-p=tasks],.pr[data-p=notes],.pr[data-p=created]{grid-column:1/-1}
- .props .pl{color:var(--dim);font-size:13.5px;line-height:31px;padding:0}
- .props .pv{min-height:31px;padding:3px 0}
- .props .chip{position:relative;font-size:13px;padding:2px 9px;border-radius:7px;line-height:1.55;max-width:100%}
- .props .chip .link{font-size:13px!important;overflow:hidden;text-overflow:ellipsis}
- .props .who{background:var(--bg);color:var(--ink);padding-left:0;font-size:13.5px;gap:7px}
- .who .av,.who .avtxt{width:22px;height:22px}.who .av{display:block}.who .avtxt{display:inline-grid}.who .fn{display:none}.who .sn{display:inline}
- .props .add{border:0;border-radius:6px;min-width:25px;height:25px;padding:0 7px 0 0;font-size:0;font-weight:400;color:var(--dim);text-align:left}
- .props .add::before{content:'+';font-size:17px;line-height:25px;font-weight:400}
- .props .add:hover{color:var(--ink)}
- .props .add.more{padding:0 7px}
- .props input,.props select{height:25px;padding:0 8px!important;margin-left:-8px;font-size:13.5px!important}
- .props select{width:auto}
- .props input[type=date]{width:auto}
- .props input[type=url]{flex:1;text-overflow:ellipsis;text-decoration:underline;text-decoration-color:var(--edge);color:var(--mute)}
- .props .pv>a.ico{height:25px;width:25px}
- /* empty date, link, notes: the +, then the field once it is pressed */
- .pr.mt:not(.ed) .pick{display:block}
- .pr.mt:not(.ed) .pick~*{display:none}
- .pr[data-p=notes]:not(.mt){display:block;margin-top:6px}
- .pr[data-p=notes]:not(.mt) .pl{display:none}
- .props textarea{display:block;margin:0 -8px;padding:5px 8px;width:calc(100% + 16px)!important;max-width:none;flex:none;font-size:14px!important;line-height:1.5!important;color:#b9b4ab!important;resize:none!important}
- .pr[data-p=created]{display:flex;gap:6px;min-height:0;font-size:12px;color:#5d5a54;margin-top:4px}
- .pr[data-p=created] .pl,.pr[data-p=created] .pv{font-size:12px;line-height:20px;min-height:0;padding:0;color:inherit}
-}
-/* with a mouse, the small × and the + after a value wait for it */
-@media(min-width:761px) and (hover:hover){
- .props .chip .x{position:absolute;right:0;top:0;bottom:0;padding:0 7px 0 5px;background:inherit;border-radius:inherit;opacity:0}
- .props .chip:hover .x,.props .chip .x:focus-visible{opacity:1}
- .props .add.more{opacity:0}
- .pr:hover .add.more,.props .add.more:focus-visible{opacity:1}
 }
 /* narrower windows: the logo sits between the two sides, and search opens under its icon */
 @media(min-width:761px) and (max-width:1139px){
