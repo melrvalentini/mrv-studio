@@ -1,6 +1,6 @@
 // Keeps the app opening offline. Only the app's own files are cached; data calls go straight to Supabase.
-const CACHE='studio-v18';
-const SHELL=['./','index.html','app.js?v=18','studio.css?v=18','supabase.js','manifest.webmanifest','fonts/schibsted-latin.woff2','fonts/schibsted-latin-ext.woff2','icons/studio-64.png','icons/studio-180.png','icons/studio-192.png','icons/studio-512.png'];
+const CACHE='studio-v19';
+const SHELL=['./','index.html','app.js?v=19','studio.css?v=19','supabase.js','manifest.webmanifest','fonts/schibsted-latin.woff2','fonts/schibsted-latin-ext.woff2','icons/studio-64.png','icons/studio-180.png','icons/studio-192.png','icons/studio-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('studio-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // Network first, so updates show at once; the cache is only used offline.
