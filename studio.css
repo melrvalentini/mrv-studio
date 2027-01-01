@@ -385,8 +385,8 @@ body.out #hsrch,body.out #hnew{display:none}
 @media(max-width:760px){
  header{gap:0}
  .appic{display:none}
- .brand{position:absolute;left:50%;bottom:0;height:58px;transform:translateX(-50%);flex-direction:column;justify-content:center;gap:5px}
- .brand svg{height:17px}.brand span{font-size:13px;line-height:1}
+ .brand{position:absolute;left:50%;bottom:0;height:58px;transform:translateX(-50%);flex-direction:column;justify-content:flex-start;padding-top:14px;gap:3px}
+ .brand svg{height:21px}.brand span{font-size:13px;line-height:1}
  #hsrch{order:1;margin:0 0 0 -8px}#refresh{order:2;margin-right:auto}#hist{order:3}#bell{order:4}#hnew{order:5}
  #hsrch.off~#refresh{margin-left:-8px}
  #hist,#refresh,#bell,#hsrch{height:42px}
