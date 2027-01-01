@@ -273,13 +273,13 @@ function card(p,drag){
  </div>`;
 }
 function match(p){if(!Q)return true;const q=Q.toLowerCase();return (p.name||'').toLowerCase().includes(q)||(p.notes||'').toLowerCase().includes(q)||pieceParents(p.id).some(r=>nameOf(r).toLowerCase().includes(q))||pieceRefs(p.id).some(r=>nameOf(r).toLowerCase().includes(q))}
-/* computer width: search and + live in the top row (phones keep them in the view's own bar) */
+/* search and + in the top row. On a phone the open search lies over the logo (.sop), and + hides where a page has nothing to add */
+const sopen=()=>{const s=$('#hsrch');document.querySelector('header').classList.toggle('sop',!s.classList.contains('off')&&(!!Q||s.contains(document.activeElement)))};
 function headTools(){
  const s=$('#hsrch'),q=$('#hq'),b=$('#hnew');s.classList.toggle('off',TAB==='dash'||TAB==='inbox');
- if(q.value!==Q)q.value=Q;s.classList.toggle('has',!!Q);
+ if(q.value!==Q)q.value=Q;s.classList.toggle('has',!!Q);b.classList.toggle('noadd',!['pipeline','board','refs'].includes(TAB));sopen();
  const ref=TAB==='refs';delete b.dataset.new;delete b.dataset.newref;b.dataset[ref?'newref':'new']='';b.title=ref?'New reference':'New piece';b.setAttribute('aria-label',b.title);
 }
-const srch=()=>`<label class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Search" value="${esc(Q)}" autocomplete="off"></label>`;
 
 /* ---------- views ---------- */
 const V=$('#v');
@@ -370,7 +370,7 @@ function skel(tab){
  else if(tab==='dash')h=`<div class="dbtiles">${n(4,()=>`<div class="dbtile">${skb('60%')}<br><br>${skb('80%',26)}</div>`)}</div><br>${n(6,i=>`<div class="dbrow"><div class="dbl">${skb('70px')}</div>${skb(36+(i*17)%40+'%',16)}</div>`)}`;
  else if(tab==='history'||tab==='inbox')h=skList(8);
  else h=n(2,g=>`<section class="grp"><div class="gh">${skb('130px',18)}</div><div class="gal">${n(g?4:6,i=>card(i+g*3))}</div></section>`);
- return `<div class="skel" role="status" aria-label="Loading">${tab==='dash'||tab==='inbox'?'':'<div class="bar only-s"><span class="sk" style="flex:1;height:40px;border-radius:999px"></span><span class="sk" style="width:42px;height:42px;border-radius:50%"></span></div>'}${h}</div>`;
+ return `<div class="skel" role="status" aria-label="Loading">${h}</div>`;
 }
 function render(){
  if(REFUSED)return;VSTALE=false;
@@ -378,9 +378,7 @@ function render(){
  const m=$('#mode');if(!LIVE){m.hidden=false;m.textContent='Test version · real data, saved only in this browser'}else m.hidden=true;
  if(LIVE&&!AUTHED)return;
  if(LIVE&&!READY){V.innerHTML=LFAIL?`<p class="mute">${esc(LFAIL)}</p><button class="btn" data-retry>Try again</button>`:skel(TAB);return}
- const focus=document.activeElement&&document.activeElement.id==='q';const pos=focus?document.activeElement.selectionStart:0;
  if(TAB==='pipeline')V.innerHTML=pipeline();else if(TAB==='board')V.innerHTML=board();else if(TAB==='refs')V.innerHTML=refsView();else if(TAB==='history')V.innerHTML=historyView();else if(TAB==='inbox'){V.innerHTML=inboxView();drawAlerts()}else if(TAB==='dash')V.innerHTML=dashView();else V.innerHTML=calendar();
- if(focus){const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
 }
 /* redraw for someone else's change, but never under a drag or behind an open page (closing it redraws) */
 let VSTALE=false;
@@ -390,18 +388,15 @@ const allShut=()=>PIPE.every(s=>shut.has('p:'+s));
 function foldB(){const o=allShut(),t=o?'Open all groups':'Fold all groups';return `<button class="foldall" data-foldall aria-label="${t}" title="${t}"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${o?'<path d="M8 6.5v-5M5.5 4 8 1.5 10.5 4M8 9.5v5M5.5 12 8 14.5 10.5 12"/>':'<path d="M8 1v5.2M5.5 3.8 8 6.3l2.5-2.5M8 15V9.8M5.5 12.2 8 9.7l2.5 2.5"/>'}</svg></button>`}
 function pipeline(){
  const ps=userSort(D.pieces.filter(match));
- return `<h1 class="vh">Pipeline</h1><div class="bar only-s">${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
- <div class="pipe">${foldB()}${groupOrder().map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);if(!g.length&&Q)return'';const k='p:'+s;
+ return `<h1 class="vh">Pipeline</h1> <div class="pipe">${foldB()}${groupOrder().map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);if(!g.length&&Q)return'';const k='p:'+s;
   return `<section class="grp ${shut.has(k)?'shut':''}" data-grp="${esc(s)}"><div class="gh" role="button" tabindex="0" aria-expanded="${shut.has(k)?'false':'true'}" draggable="true" data-gdrag="${esc(s)}" data-shut="${esc(k)}"><span class="car"></span>${stChip(s)}<span class="c">${g.length}</span></div>
-  <div class="gal">${g.map(p=>card(p,true)).join('')||'<div class="empty">Nothing here.</div>'}</div></section>`}).join('')}</div>
- ${foot()}`;
+  <div class="gal">${g.map(p=>card(p,true)).join('')||'<div class="empty">Nothing here.</div>'}</div></section>`}).join('')}</div>`;
 }
 function board(){
  const ps=userSort(D.pieces.filter(match));
- return `<h1 class="vh">Board</h1><div class="bar only-s">${srch()}<button class="plus" data-new="" aria-label="New piece">+</button></div>
- <div class="board">${BOARD.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);
+ return `<h1 class="vh">Board</h1> <div class="board">${BOARD.map(s=>{const g=ps.filter(p=>s?(p.status||[]).includes(s):!(p.status||[]).length);
   const k='b:'+s;const sh=shut.has(k);
-  return `<div class="col ${sh?'shut':''}" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico bcar" data-shut="${esc(k)}" aria-expanded="${sh?'false':'true'}" aria-label="${sh?'Open':'Close'} this column"><span class="car"></span></button><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>${foot()}`;
+  return `<div class="col ${sh?'shut':''}" data-col="${esc(s)}"><div class="colh">${stChip(s)}<span class="c">${g.length}</span><button class="ico bcar" data-shut="${esc(k)}" aria-expanded="${sh?'false':'true'}" aria-label="${sh?'Open':'Close'} this column"><span class="car"></span></button><button class="ico" data-new="${esc(s)}" aria-label="New piece here">+</button></div>${g.map(p=>card(p,true)).join('')}</div>`}).join('')}</div>`;
 }
 let open=new Set();
 function refsView(){
@@ -414,8 +409,8 @@ function refsView(){
   const walk=(id,depth,trail)=>{const key=trail+'/'+id;let h=trow(id,depth,key);if(open.has(key)&&depth<12){for(const c of kids(id))h+=walk(c,depth+1,key);for(const p of sortPieces(refPieces(id,true).map(i=>item(i).r)))h+=prow(p,depth+1)}return h};
   rows=roots.map(r=>walk(r.id,0,'')).join('');
  }
- return `<h1 class="vh">Reference</h1><div class="bar">${srch()}<button class="btn" data-collapse>Fold all</button><button class="plus" data-newref="" aria-label="New reference">+</button></div>
- <div class="tree">${rows}</div>${foot()}`;
+ return `<h1 class="vh">Reference</h1><div class="bar"><button class="btn sm" data-collapse>Fold all</button></div>
+ <div class="tree">${rows}</div>`;
 }
 function trow(id,depth,key,flat){
  const r=item(id).r;const ch=kids(id).length+refPieces(id,true).length;const used=refPieces(id).length;const on=open.has(key);
@@ -434,13 +429,13 @@ function calendar(){
  let cells='';for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const k=ymd(d);cells+=`<div class="day ${d.getMonth()!==m?'out':''} ${k===today?'today':''}"><span class="dn">${d.getDate()}</span>${(ev[k]||[]).join('')}</div>`}
  const far=D.posts.filter(p=>p.date&&String(p.date)>'2900');
  const dated=[...D.posts.map(p=>p.date),...D.pieces.map(p=>p.goal_date)].filter(d=>d&&String(d)<'2900').sort();
- return `<h1 class="vh">Calendar</h1><div class="bar only-s">${srch()}</div>
- <div class="calh"><h2>${['January','February','March','April','May','June','July','August','September','October','November','December'][m]} ${y}</h2><button class="btn sm" data-cal="-1">‹</button><button class="btn sm" data-cal="0">Today</button><button class="btn sm" data-cal="1">›</button>${dated.length?`<button class="btn sm" data-calgo="${dated[dated.length-1]}">Last dated item</button>`:''}</div>
+ return `<h1 class="vh">Calendar</h1> <div class="calh"><h2>${['January','February','March','April','May','June','July','August','September','October','November','December'][m]} ${y}</h2><button class="btn sm" data-cal="-1">‹</button><button class="btn sm" data-cal="0">Today</button><button class="btn sm" data-cal="1">›</button>${dated.length?`<button class="btn sm" data-calgo="${dated[dated.length-1]}">Last dated item</button>`:''}</div>
  <div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dh">${d}</div>`).join('')}${cells}</div>
  <div class="legend"><span>${chip('Posting','acc')} planned post</span><span>${chip('Goal','blue')} piece’s posting goal</span></div>
  ${far.length?`<div class="sec">Placeholders</div><div class="mini">${far.map(p=>`<div class="mi"><b>${esc(p.name)}</b><span class="mute">${esc(p.notes||'')}</span></div>`).join('')}</div>`:''}
  ${foot()}`;
 }
+/* who is signed in, and Sign out: under the calendar only */
 function foot(){return `<div class="foot">${LIVE?`<span>Signed in as ${esc(EMAIL)}</span><button id="out">Sign out</button>`:`<span>Test version. Changes stay in this browser.</span><button id="reset">Reset to the Notion copy</button>`}</div>`}
 
 /* ---------- history ---------- */
@@ -527,17 +522,17 @@ function histEntry(h){
 }
 function hDay(s){const d=new Date(s);if(isNaN(d))return'';const k=x=>x.getFullYear()+'-'+x.getMonth()+'-'+x.getDate();const t=new Date();const y=new Date();y.setDate(t.getDate()-1);if(k(d)===k(t))return'Today';if(k(d)===k(y))return'Yesterday';return['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+(d.getFullYear()!==t.getFullYear()?' '+d.getFullYear():'')}
 function historyView(){
- const head=`<h1 class="vh">History</h1><div class="bar only-s">${srch()}<button class="btn sm" data-hrefresh>Refresh</button></div>`;
+ const head=`<h1 class="vh">History</h1>`;
  if(HIST===null&&!LIVE)HIST=window.STUDIO_HIST_TEST||[];
- if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+`<div class="skel" role="status" aria-label="Loading">${skList(8)}</div>`+foot()}
- if(HERR&&!HIST.length)return head+'<p class="mute">Could not load the history. Try Refresh.</p>'+foot();
+ if(HIST===null){if(!HBUSY)setTimeout(()=>loadHist(),0);return head+`<div class="skel" role="status" aria-label="Loading">${skList(8)}</div>`}
+ if(HERR&&!HIST.length)return head+'<p class="mute">Could not load the history. Try Refresh.</p>';
  const q=Q.toLowerCase();
  const list=HIST.filter(h=>!(h.op==='update'&&h.new&&!Object.keys(h.new).length)).filter(h=>{if(!q)return true;const r={...(h.old||{}),...(h.new||{})};const ids=[h.row_id,...['piece_id','ref_id','tag_id','parent_id','child_id'].map(k=>r[k])].filter(Boolean);return(h.label||'').toLowerCase().includes(q)||(h.user_name||h.user_email||'').toLowerCase().includes(q)||ids.some(i=>item(i)&&nameOf(i).toLowerCase().includes(q))});
- if(!list.length)return head+`<p class="mute">${!LIVE?'History is kept in Supabase, so it shows in the live app after you sign in.':Q?'No changes match that search.':'No changes yet. Every edit from now on shows here, with who made it and when.'}</p>`+foot();
+ if(!list.length)return head+`<p class="mute">${!LIVE?'History is kept in Supabase, so it shows in the live app after you sign in.':Q?'No changes match that search.':'No changes yet. Every edit from now on shows here, with who made it and when.'}</p>`;
  let out='',day='';
  for(const h of list){const d=hDay(h.at);if(d!==day){if(day)out+='</div>';out+=`<div class="sec">${esc(d)}</div><div class="hl">`;day=d}out+=histEntry(h)}
  out+='</div>';
- return head+out+(HMORE?HBUSY?`<br><div class="skel" role="status" aria-label="Loading">${skList(4)}</div>`:'<p><button class="btn" data-hmore>Show older changes</button></p>':'')+foot();
+ return head+out+(HMORE?HBUSY?`<br><div class="skel" role="status" aria-label="Loading">${skList(4)}</div>`:'<p><button class="btn" data-hmore>Show older changes</button></p>':'');
 }
 
 
@@ -567,8 +562,8 @@ function inboxView(){
  const list=NBOX==='out'?out:inn;const nu=unread();
  const head=`<h1 class="vh">Notifications</h1><div class="bar"><div class="seg"><button data-nbox="in" aria-pressed="${NBOX!=='out'}">For you${nu?` · ${nu} new`:''}</button><button data-nbox="out" aria-pressed="${NBOX==='out'}">Sent</button></div><span class="sp"></span>${nu?'<button class="btn sm" data-nall>Mark all read</button>':''}</div>
  <div id="alerts" class="alerts"></div>`;
- if(LIVE&&!NREADY)return head+`<div class="skel" role="status" aria-label="Loading">${skList(5)}</div>`+foot();
- if(!list.length)return head+`<p class="mute">${NBOX==='out'?'People you tag show here.':'Nothing yet. When someone writes @ and your name in a page, it shows here.'}</p>`+foot();
+ if(LIVE&&!NREADY)return head+`<div class="skel" role="status" aria-label="Loading">${skList(5)}</div>`;
+ if(!list.length)return head+`<p class="mute">${NBOX==='out'?'People you tag show here.':'Nothing yet. When someone writes @ and your name in a page, it shows here.'}</p>`;
  let h='',day='';
  for(const n of list){const d=hDay(n.created_at);if(d!==day){if(day)h+='</div>';h+=`<div class="sec">${esc(d)}</div><div class="nl">`;day=d}
   const nmI=item(n.item_id)?nameOf(n.item_id):((n.item_name||'').trim()||'Untitled');
@@ -576,7 +571,7 @@ function inboxView(){
   const t=new Date(n.created_at);const tm=isNaN(t)?'':t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   const isNew=NBOX!=='out'&&!n.read_at;
   h+=`<button class="ne ${isNew?'new':''}" data-note="${n.id}"><span class="avtxt">${esc(who.slice(0,1).toUpperCase())}</span><span class="nb"><span class="nt">${NBOX==='out'?`You tagged <b>${esc(who)}</b> in <b>${esc(nmI)}</b>`:`<b>${esc(who)}</b> tagged you in <b>${esc(nmI)}</b>`}</span>${n.snippet?`<span class="ns">${esc(n.snippet)}</span>`:''}</span><span class="nm2">${isNew?'<i class="nd"></i>':NBOX==='out'&&n.read_at?'<span class="mute">Seen</span>':''}<span class="mute ht">${esc(tm)}</span></span></button>`}
- return head+h+'</div>'+foot();
+ return head+h+'</div>';
 }
 /* phone alerts (web push) */
 const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -634,30 +629,34 @@ function linkRow(label,ids,mode){
 const postRow=p=>`<div class="po"><input type="date" data-pf="date" data-pid="${p.id}" aria-label="Posting date" value="${esc(String(p.date||'').slice(0,10))}"><select class="k-${PSCOL[p.status]||'gray'}" data-pf="status" data-pid="${p.id}" aria-label="Posting status">${PSTAT.map(s=>`<option ${p.status===s?'selected':''}>${s}</option>`).join('')}</select>${platsOf(p.id).map(i=>`<span class="chip k-gray">${esc(nameOf(i))}<button class="x" data-unplat="${p.id}" data-val="${i}" aria-label="Remove ${esc(nameOf(i))}">×</button></span>`).join('')}<button class="where" data-plat="${p.id}">+ where</button><button class="ico" data-delpost="${p.id}" data-hold="×" aria-label="Press and hold to delete this posting" title="Press and hold to delete">×</button></div>`;
 /* the properties of an open item, as rows of label (.pl) and value (.pv) */
 function propsHtml(r,isP){
- let props='';
+ let a,b,ps=[];
  if(isP){
-  props+=multiRow('Status','status',STATUSES,SCOL,r);
-  props+=multiRow('Assigned','assigned',assignNames(),{},r);
-  props+=linkRow('Ref',pieceRefs(r.id),'pref');
-  props+=multiRow('Rating','rating',RATINGS,RCOL,r);
-  props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
-  props+=fieldP('goal_date','Posting goal',`<input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}">`,r.goal_date);
-  props+=linkRow('Under idea',pieceParents(r.id),'pparent');
-  props+=fieldP('link','Link for post',`<input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Paste a link">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗︎</a>`:''}`,r.link);
-  const ps=postsOf(r.id);props+=prow_('posts','Postings',ps.map(postRow).join('')+addB('data-addpost','Postings',ps.length),!ps.length);
+  ps=postsOf(r.id);
+  a=multiRow('Status','status',STATUSES,SCOL,r)+
+  linkRow('Ref',pieceRefs(r.id),'pref')+
+  multiRow('Post period','post_period',PERIODS,PCOL,r)+
+  linkRow('Under idea',pieceParents(r.id),'pparent')+
+  (ps.length?'':prow_('posts','Postings',addB('data-addpost','Postings'),true));
+  b=multiRow('Assigned','assigned',assignNames(),{},r)+
+  multiRow('Rating','rating',RATINGS,RCOL,r)+
+  fieldP('goal_date','Posting goal',`<input type="date" data-f="goal_date" value="${esc((r.goal_date||'').slice(0,10))}">`,r.goal_date)+
+  fieldP('link','Link for post',`<input type="url" data-f="link" value="${esc(r.link||'')}" placeholder="Paste a link">${r.link?`<a class="ico" href="${esc(/^https?:/i.test(r.link)?r.link:'https://'+r.link)}" target="_blank" rel="noopener" aria-label="Open link">↗︎</a>`:''}`,r.link);
  }else{
-  props+=prow_('kind','Kind',`<select data-f="kind">${Object.keys(KINDLBL).map(k=>`<option value="${k}" ${r.kind===k?'selected':''}>${KINDLBL[k]}</option>`).join('')}</select>`);
-  props+=linkRow('Parent',parents(r.id),'tparent');
-  props+=linkRow('Tags',tagsOf(r.id),'rtag');
-  props+=multiRow('Rating','rating',RATINGS,RCOL,r);
-  if((r.status||[]).length)props+=multiRow('Status','status',STATUSES,SCOL,r);
-  if((r.post_period||[]).length)props+=multiRow('Post period','post_period',PERIODS,PCOL,r);
-  if((r.assigned||[]).length)props+=multiRow('Assigned','assigned',assignNames(),{},r);
+  a=prow_('kind','Kind',`<select data-f="kind">${Object.keys(KINDLBL).map(k=>`<option value="${k}" ${r.kind===k?'selected':''}>${KINDLBL[k]}</option>`).join('')}</select>`)+
+  linkRow('Tags',tagsOf(r.id),'rtag')+
+  ((r.status||[]).length?multiRow('Status','status',STATUSES,SCOL,r):'')+
+  ((r.assigned||[]).length?multiRow('Assigned','assigned',assignNames(),{},r):'');
+  b=linkRow('Parent',parents(r.id),'tparent')+
+  multiRow('Rating','rating',RATINGS,RCOL,r)+
+  ((r.post_period||[]).length?multiRow('Post period','post_period',PERIODS,PCOL,r):'');
  }
- props+=fieldP('notes','Notes',`<textarea data-f="notes" rows="1" placeholder="Write a note">${esc(r.notes||'')}</textarea>`,r.notes);
- if((r.tasks||[]).length)props+=prow_('tasks','Tasks',`${r.tasks.map(t=>chip(t.title,'gray')).join('')}`);
- if(r.created_at)props+=prow_('created','Created',`${esc(fmtD(r.created_at))}`);
- return props;
+ // notes: a + in the right column while empty; the field itself is always the last row, so writing in it never moves it
+ b+=`<div class="pr mt" data-p="notes0" ${r.notes?'hidden':''}><div class="pl">Notes</div><div class="pv"><button class="add" data-pick="notes" aria-label="Add: Notes" title="Add">+</button></div></div>`;
+ return `<div class="pcol">${a}</div><div class="pcol">${b}</div>`+
+  (ps.length?prow_('posts','Postings',ps.map(postRow).join('')+addB('data-addpost','Postings',true)):'')+
+  ((r.tasks||[]).length?prow_('tasks','Tasks',`${r.tasks.map(t=>chip(t.title,'gray')).join('')}`):'')+
+  prow_('notes','Notes',`<textarea data-f="notes" rows="1" placeholder="Write a note" aria-label="Notes">${esc(r.notes||'')}</textarea>`,!r.notes)+
+  (r.created_at?prow_('created','Created',`${esc(fmtD(r.created_at))}`):'');
 }
 /* under the page text: what is inside, where it is used */
 function extraHtml(r,isP){
@@ -926,9 +925,12 @@ document.getElementById('refresh').addEventListener('click',refresh);
 document.getElementById('bell').addEventListener('click',()=>{if(TAB==='inbox'){TAB=PREVTAB;saveLayout();render();return}openInbox()});
 document.getElementById('hist').addEventListener('click',()=>{if(TAB==='history'){HIST=null;render()}openHistory()});
 document.getElementById('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;TAB=b.dataset.tab;PREVTAB=TAB;saveLayout();render();scrollTo(0,0)});
-V.addEventListener('input',e=>{if(e.target.id==='q'){Q=e.target.value;render()}});
 $('#hq').addEventListener('input',e=>{Q=e.target.value;render()});
 $('#hq').addEventListener('keydown',e=>{if(e.key!=='Escape')return;e.stopPropagation();if(Q){Q='';render()}else e.target.blur()});
+$('#hq').addEventListener('keydown',e=>{if(e.key==='Enter')e.target.blur()});
+$('#hsrch').addEventListener('focusin',sopen);$('#hsrch').addEventListener('focusout',()=>setTimeout(sopen,0));
+$('#hqx').addEventListener('click',e=>{e.preventDefault();Q='';$('#hq').blur();e.currentTarget.blur();render()});
+addEventListener('pointerdown',e=>{const q=$('#hq');if(document.activeElement===q&&!$('#hsrch').contains(e.target))q.blur()},true);
 document.addEventListener('click',async e=>{
  const t=e.target;
  if(!POP.hidden&&!POP.contains(t)&&!t.closest('[data-multi],[data-link],[data-plat]'))closePop();
@@ -948,7 +950,7 @@ document.addEventListener('click',async e=>{
  if(t.closest('#del')){delItem(CUR);return}
  const tb=t.closest('[data-cmd]');if(tb){e.preventDefault();cmd(tb.dataset.cmd);return}
  const ml=t.closest('[data-multi]');if(ml){multiPop(ml.dataset.multi,ml);return}
- const pi=t.closest('[data-pick]');if(pi){const row=pi.closest('.pr'),i=row.querySelector('[data-f]');row.classList.add('ed');i.focus();autoGrow(i.matches('textarea')?i:null);if(i.type==='date')try{i.showPicker()}catch(_){}return}
+ const pi=t.closest('[data-pick]');if(pi){const row=pi.dataset.pick?$(`#props [data-p=${pi.dataset.pick}]`):pi.closest('.pr'),i=row.querySelector('[data-f]');row.classList.add('ed');if(pi.dataset.pick)pi.closest('.pr').hidden=true;i.focus();autoGrow(i.matches('textarea')?i:null);if(i.type==='date')try{i.showPicker()}catch(_){}return}
  const un=t.closest('[data-unset]');if(un){toggleMulti(un.dataset.unset,un.dataset.val);drawItem();return}
  const lk=t.closest('[data-link]');if(lk){const mode=lk.dataset.link;pickPop(lk.getBoundingClientRect(),['ref'],o=>linkTo(mode,o.id),{create:'ref'});return}
  const ul=t.closest('[data-unlink]');if(ul){unlink(ul.dataset.unlink,ul.dataset.val);return}
@@ -969,7 +971,6 @@ document.addEventListener('click',async e=>{
  const cg=t.closest('[data-calgo]');if(cg){const d=new Date(cg.dataset.calgo.slice(0,10)+'T12:00:00');calM=[d.getFullYear(),d.getMonth()];saveLayout();render();return}
  if(t.closest('#reset')){const snap=JSON.stringify(D);D=JSON.parse(JSON.stringify(window.STUDIO_SEED));index();saveLocal();render();toast('Back to the Notion copy',()=>{D=JSON.parse(snap);index();saveLocal();render()});return}
  if(t.closest('[data-retry]')){LFAIL='';render();refresh();return}
- if(t.closest('[data-hrefresh]')){HIST=null;render();loadHist();return}
  if(t.closest('[data-hmore]')){loadHist(true);render();return}
  const nt=t.closest('[data-note]');if(nt){const n=NOTES.find(x=>x.id===nt.dataset.note);if(n){if(n.to_email===ME())markRead(x=>x.id===n.id);if(item(n.item_id))openItem(n.item_id,false);else toast('That item no longer exists.')}return}
  const nb=t.closest('[data-nbox]');if(nb){NBOX=nb.dataset.nbox;render();return}
@@ -989,7 +990,7 @@ SH.addEventListener('input',e=>{
 SH.addEventListener('change',e=>{
  const t=e.target;if(!t.matches('[data-f],[data-pf]'))return;saveField(t);if(t.dataset.f==='link'||t.dataset.f==='kind')drawItem();
 });
-SH.addEventListener('focusout',e=>{const row=e.target.matches('[data-f]')&&e.target.closest('.pr');if(row&&!row.matches('[data-p=kind]')){row.classList.toggle('mt',!e.target.value);row.classList.remove('ed')}});
+SH.addEventListener('focusout',e=>{const row=e.target.matches('[data-f]')&&e.target.closest('.pr');if(row&&!row.matches('[data-p=kind]')){row.classList.toggle('mt',!e.target.value);row.classList.remove('ed');if(row.dataset.p==='notes')$('#props [data-p=notes0]').hidden=!!e.target.value}});
 SH.addEventListener('keydown',e=>{
  if(e.target.id==='ttl'&&e.key==='Enter'){e.preventDefault();$('#doc').focus();return}
  if(e.target.id==='doc'&&popState&&popState.at){

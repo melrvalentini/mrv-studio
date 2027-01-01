@@ -197,9 +197,6 @@ button.chip{cursor:pointer}
 #toast button{border:0;background:#111;color:var(--ink);border-radius:8px;min-height:36px;padding:4px 12px;font-weight:600;flex:none}
 .foot{margin-top:40px;color:var(--mute);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .foot button{border:1px solid var(--line);background:none;border-radius:8px;min-height:36px;padding:4px 12px;font-size:13px;color:var(--mute)}
-#hist,#refresh,#bell{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--soft);color:var(--mute);display:grid;place-items:center;padding:0}
-#hist svg,#refresh svg,#bell svg{width:20px;height:20px}
-#hist:hover,#refresh:hover,#bell:hover,#hist[aria-pressed=true],#bell[aria-pressed=true]{color:var(--ink);background:var(--line);border-color:var(--edge)}
 body.out #hist,body.out #refresh,body.out #bell,#hist[hidden]{display:none}
 #refresh.spin svg{animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -237,10 +234,7 @@ body.out #hist,body.out #refresh,body.out #bell,#hist[hidden]{display:none}
 .nm2{display:flex;align-items:center;gap:8px;flex:none;font-size:13px}
 .nd{width:8px;height:8px;border-radius:50%;background:var(--acc);display:inline-block}
 @media(max-width:760px){
- #refresh{margin-left:auto}
  .bar{margin:0 0 12px;flex-wrap:nowrap}
- .bar .srch{flex:1}
- .bar .srch input{width:100%}
  .bar .btn{flex:none}
  .hd{grid-template-columns:1fr;gap:2px}
  .hk{padding-top:6px}
@@ -277,11 +271,14 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 .pipe:has(.dragging,.gdragging) .foldall{pointer-events:none}
 
 /* ---------- properties: two columns, always all there ---------- */
-.props{--dim:#8a867f;--off:#4b4842;--rh:31px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 36px;align-items:start;margin-bottom:4px;font-size:13.5px}
+.props{--dim:#8a867f;--off:#4b4842;--rh:32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 36px;align-items:start;margin-bottom:4px;font-size:13.5px}
+.pcol,.props>.pr{min-width:0}
+.pr[hidden]{display:none!important}
 .pr{position:relative;display:grid;grid-template-columns:96px minmax(0,1fr);align-items:start;min-height:var(--rh)}
 .pl{color:var(--dim);line-height:var(--rh)}
 .pv{min-height:var(--rh);padding:3px 0;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
-.pr[data-p=tasks],.pr[data-p=notes]:not(.mt),.pr[data-p=notes].ed,.pr[data-p=created],.pr[data-p=posts]:not(.mt){grid-column:1/-1}
+/* each column stacks by itself; what needs the full width comes under both */
+.props>.pr{grid-column:1/-1}
 /* empty: darker, until the mouse or the keyboard is on it */
 .pr.mt:not(.ed) .pl,.pr.mt:not(.ed) .add{color:var(--off)}
 .pr.mt:not(.ed):hover .pl,.pr.mt:not(.ed):focus-within .pl{color:var(--dim)}
@@ -303,8 +300,9 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 .pv .pick{display:none}
 .pr.mt:not(.ed) .pick{display:block}
 .pr.mt:not(.ed) .pick~*{display:none}
-.pr[data-p=notes]:not(.mt){display:block;margin-top:6px}
-.pr[data-p=notes]:not(.mt) .pl{display:none}
+/* the notes field: last, full width, and only there when it holds text or is being written in */
+.pr[data-p=notes]{display:block;margin-top:6px}
+.pr[data-p=notes] .pl,.pr[data-p=notes].mt:not(.ed){display:none}
 .pv textarea{display:block;height:auto;margin:0 -8px;padding:5px 8px;width:calc(100% + 16px);flex:none;font-size:14px;line-height:1.5;color:#b9b4ab;resize:none}
 .pr[data-p=created]{display:flex;gap:6px;min-height:0;font-size:12px;margin-top:4px}
 .pr[data-p=created] .pl,.pr[data-p=created] .pv{line-height:20px;min-height:0;padding:0;color:#5d5a54}
@@ -327,10 +325,14 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
 }
 /* phone: two columns still, with each name above its value */
 @media(max-width:760px){
- .props{--rh:32px;--off:#59554e;gap:4px 14px}
- .pr{display:block;min-height:54px}
+ .props{--off:#59554e;gap:0 14px}
+ .pr{display:block;margin-bottom:6px}
  .pr .pl{font-size:12px;line-height:18px}
- .pr.mt .add::after{content:'';position:absolute;inset:0}
+ /* empty: one line, name then + */
+ .pcol .pr.mt:not(.ed){display:flex;align-items:center;gap:7px;margin:0;min-height:32px}
+ .pcol .pr.mt:not(.ed) .pl{font-size:13px;line-height:32px}
+ .pcol .pr.mt:not(.ed) .pv{min-height:32px;padding:0}
+ .pr.mt .add::after{content:'';position:absolute;inset:0 -7px}
  .pv .add.more{position:absolute;right:0;top:-7px;width:44px;height:32px;padding:0;text-align:center}
  .pv .add::before{font-size:19px}
  .pv input,.pv textarea,.pv select{height:32px;font-size:16px}
@@ -339,14 +341,28 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
  .po,.po:last-of-type{position:relative;width:100%;padding-right:44px}
  .po select{font-size:16px}.po .where{padding:6px}
  .po .ico{position:absolute;right:0;top:0;width:44px;height:32px}
+ .pr[data-p=notes]{margin-top:2px}
  .calh{flex-wrap:wrap}.calh .btn{flex:none}
 }
-#hsrch,#hnew{display:none}
+
+/* ---------- top row, phone and computer: plain line icons, a light + ---------- */
+header{--h:36px;min-height:58px;padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:8px;flex-wrap:nowrap}
+#hist,#refresh,#bell{flex:none;width:var(--h);height:var(--h);border-radius:50%;border:0;background:none;color:var(--mute);display:grid;place-items:center;padding:0}
+#hist svg,#refresh svg,#bell svg{width:19px;height:19px}
+#hist:hover,#refresh:hover,#bell:hover{color:var(--ink)}
+#hist[aria-pressed=true],#bell[aria-pressed=true]{color:var(--ink);background:var(--soft)}
+#bellc{top:-2px;right:-3px}
+#hnew{width:34px;height:34px;font-size:20px;background:var(--ink)}
+#hsrch{position:relative;margin-left:auto;flex:none;gap:0;min-height:var(--h);height:var(--h);padding:0 8px;border-color:transparent;cursor:pointer}
+#hsrch svg{flex:none;width:19px;height:19px}
+#hqx{display:none}
+body.out #hsrch,body.out #hnew{display:none}
 
 /* ---------- computer width ---------- */
 @media(min-width:761px){
  /* top row: menu, logo in the middle, buttons */
- header{--h:36px;min-height:58px;padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:8px;flex-wrap:nowrap;gap:6px}
+ header{gap:6px}
+ #hnew{margin-left:4px}
  .appic{display:none}
  .brand{position:absolute;left:50%;bottom:0;height:58px;transform:translateX(-50%);flex-direction:column;justify-content:center;gap:5px}
  .brand svg{height:17px}
@@ -356,21 +372,27 @@ body.holdon,body.holdon *{-webkit-user-select:none!important;user-select:none!im
  nav.tabs button{padding:0 16px;min-height:30px;font-size:13.5px;color:#8a867f;border-radius:999px}
  nav.tabs button:hover{color:var(--ink)}
  nav.tabs button[aria-pressed=true]{background:var(--ink);color:#111}
- #hist,#refresh,#bell{width:var(--h);height:var(--h);border-color:transparent;background:none}
- #hist svg,#refresh svg,#bell svg{width:19px;height:19px}
- #hist:hover,#refresh:hover,#bell:hover,#hist[aria-pressed=true],#bell[aria-pressed=true]{background:var(--soft);border-color:transparent}
- #bellc{top:-2px;right:-3px}
- #hnew{display:grid;width:34px;height:34px;font-size:20px;background:var(--ink);margin-left:4px}
- /* search is an icon until the mouse or the keyboard is on it, and stays open while it holds text */
- #hsrch{display:flex;position:relative;margin-left:auto;flex:none;gap:0;min-height:var(--h);height:var(--h);padding:0 8px;border-color:transparent;cursor:pointer}
- #hsrch svg{flex:none;width:19px;height:19px}
  #hsrch input{width:0;padding:0;opacity:0;font-size:14px;cursor:pointer;transition:width .18s ease,opacity .18s ease}
  #hsrch:hover,#hsrch:focus-within,#hsrch.has{color:var(--ink);background:var(--soft);border-color:var(--line)}
  #hsrch:hover input,#hsrch:focus-within input,#hsrch.has input{width:180px;padding-left:8px;opacity:1;cursor:text}
  #hsrch.off{visibility:hidden}
- main .bar .btn{min-height:30px;padding:2px 10px;font-size:13px}
- main .only-s,main .bar .srch,main .bar .plus{display:none}
- body.out #hsrch,body.out #hnew{display:none}
+}
+@media(hover:hover) and (min-width:761px){#hist:hover,#refresh:hover,#bell:hover{background:var(--soft)}}
+/* small phones: the longest status still fits its column */
+@media(max-width:374px){.props{gap:0 10px}.props .chip{font-size:11.5px;padding:2px 6px}.props .who{font-size:13px;padding-left:0}}
+/* phone: a tap on the search icon opens the field over the logo; the other icons stay */
+@media(max-width:760px){
+ header{gap:0}
+ .brand{gap:8px}.brand svg{flex:none}.brand span{font-size:15px}
+ #hist,#refresh,#bell,#hsrch{height:42px}
+ #hsrch input{width:0;padding:0;opacity:0;font-size:16px}
+ #hnew{margin-left:6px}
+ #hnew.noadd,#hsrch.off{display:none}
+ .sop .brand{display:none}
+ .sop #hsrch{flex:1;min-width:0;padding:0 0 0 12px;margin-right:4px;background:var(--soft);border-color:var(--line);color:var(--ink);cursor:text}
+ .sop #hsrch input{flex:1;width:auto;min-width:0;padding:0 8px;opacity:1;-webkit-appearance:none;appearance:none}
+ #hsrch input::-webkit-search-cancel-button{display:none}
+ .sop #hqx{display:grid;place-items:center;flex:none;width:40px;height:40px;border:0;background:none;color:var(--mute);font-size:14px;padding:0}
 }
 /* narrower windows: the logo sits between the two sides, and search opens under its icon */
 @media(min-width:761px) and (max-width:1139px){
