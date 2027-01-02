@@ -1010,12 +1010,50 @@ POP.addEventListener('keydown',e=>{if(e.target.id==='lq'){if(e.key==='Enter'){e.
  else if(e.key==='Escape')closePop()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!POP.hidden){closePop();return}if(SHEET.classList.contains('on'))back()}});
 document.addEventListener('selectionchange',()=>{if(popState&&popState.at&&document.activeElement&&document.activeElement.id==='doc')atCheck()});
+/* ---------- scroll by itself while something is being moved ----------
+   Near the top or bottom of the screen the page scrolls, faster toward the edge, for as long as the thing is held there.
+   start(x, y, moved, side): side = an element that also scrolls sideways. moved() runs after each scroll step, so the drop
+   place follows the page. at(x, y) on every move, stop() when it ends. Same code in MRV Studio and Tasks. */
+const edge=(()=>{
+ const ZONE=120,SIDE=64,FAST=1200;let H=null;
+ // the part of the screen you can see: under the top bar, above the phone's menu
+ function rows(){const t=document.querySelector('.top,body>header'),n=document.getElementById('tabs');
+  return[t?Math.max(0,t.getBoundingClientRect().bottom):0,n&&getComputedStyle(n).position==='fixed'?n.getBoundingClientRect().top:innerHeight]}
+ // -1 to 1. What was picked up near an edge waits until it is moved toward that edge
+ function pull(k,p,a,b,zone){const z=Math.min(zone,(b-a)/4),up=a+z-p,dn=p-b+z,d=up>0?-up:dn>0?dn:0;
+  if(!d||(p-H[k+'0'])*d>12*Math.abs(d))H[k+'ok']=true;
+  return H[k+'ok']?Math.sign(d)*Math.min(1,Math.abs(d)/z)**2:0}
+ function pulls(){const[a,b]=rows();const r=H.side&&H.side.getBoundingClientRect();
+  return[r?pull('x',H.x,Math.max(0,r.left),Math.min(innerWidth,r.right),SIDE):0,pull('y',H.y,a,b,ZONE)]}
+ function step(now){if(!H)return;H.raf=0;const[px,py]=pulls();if(!px&&!py)return;
+  if(!H.t0)H.t0=H.t=now;const v=FAST*Math.min(50,now-H.t)/1000*Math.min(1,(now-H.t0)/350);H.t=now;
+  H.rx+=px*v;H.ry+=py*v;const dx=Math.trunc(H.rx),dy=Math.trunc(H.ry);H.rx-=dx;H.ry-=dy;
+  const y=scrollY,x=H.side?H.side.scrollLeft:0;
+  if(dy)scrollBy(0,dy);if(dx)H.side.scrollLeft+=dx;
+  if(scrollY!==y||(H.side&&H.side.scrollLeft!==x))H.moved();
+  if(H)H.raf=requestAnimationFrame(step)}
+ function at(x,y){if(!H)return;H.x=x;H.y=y;const on=pulls().some(Boolean);
+  if(!on){cancelAnimationFrame(H.raf);H.raf=0}
+  else if(!H.raf){H.t0=H.rx=H.ry=0;H.raf=requestAnimationFrame(step)}}
+ function stop(){if(H)cancelAnimationFrame(H.raf);H=null}
+ return{start(x,y,moved,side){stop();H={x,y,x0:x,y0:y,moved,side,raf:0,rx:0,ry:0}},at,stop}
+})();
+/* what is under the mouse or finger now: the page may have scrolled since the browser last looked */
+const hit=e=>document.elementFromPoint(e.clientX,e.clientY)||e.target;
+function held(e,over){const at={clientX:e.clientX,clientY:e.clientY};
+ edge.start(e.clientX,e.clientY,()=>over(at),V.querySelector('.board'));HOLD=at}
+let HOLD=null,INTO=null;
+// some moves only report a new element entered. It is entered before the old one is left, so leaving the last one entered = out of the window
+for(const t of['dragenter','dragover'])addEventListener(t,e=>{if(t==='dragenter')INTO=e.target;if(!HOLD||!(e.clientX||e.clientY))return;HOLD.clientX=e.clientX;HOLD.clientY=e.clientY;edge.at(e.clientX,e.clientY)},true);
+addEventListener('dragleave',e=>{if(HOLD&&e.target===INTO)edge.at(innerWidth/2,innerHeight/2)},true);
+for(const t of['drop','dragend'])addEventListener(t,()=>{HOLD=null;edge.stop()},true);
+
 /* board drag and drop */
 let dragId=null,dragFrom=null;
-V.addEventListener('dragstart',e=>{if(TAB!=='board')return;const c=e.target.closest('[data-piece]');if(!c)return;dragId=c.dataset.piece;dragFrom=c.closest('[data-col]')?.dataset.col??'';c.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}});
-V.addEventListener('dragend',e=>{const c=e.target.closest('[data-piece]');if(c)c.classList.remove('dragging');V.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))});
-V.addEventListener('dragover',e=>{if(TAB!=='board')return;const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();V.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over')});
-V.addEventListener('drop',async e=>{if(TAB!=='board')return;const col=e.target.closest('[data-col]');if(!col||!dragId)return;e.preventDefault();const to=col.dataset.col;const p=item(dragId).r;const before=[...(p.status||[])];
+function overCol(e){const col=hit(e)?.closest('[data-col]');V.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));if(col)col.classList.add('over');return !!col}
+V.addEventListener('dragstart',e=>{if(TAB!=='board')return;const c=e.target.closest('[data-piece]');if(!c)return;dragId=c.dataset.piece;dragFrom=c.closest('[data-col]')?.dataset.col??'';c.classList.add('dragging');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',dragId)}catch(_){}held(e,overCol)});
+V.addEventListener('dragend',e=>{dragId=null;const c=e.target.closest('[data-piece]');if(c)c.classList.remove('dragging');V.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'))});
+V.addEventListener('drop',async e=>{if(TAB!=='board')return;const col=hit(e).closest('[data-col]');if(!col||!dragId)return;e.preventDefault();const to=col.dataset.col;const p=item(dragId).r;const before=[...(p.status||[])];
  let st=before.filter(s=>s!==dragFrom);if(to&&!st.includes(to))st.unshift(to);if(!to)st=[];
  const id=dragId;dragId=null;if(JSON.stringify(st)===JSON.stringify(before)){render();return}
  await put('pieces',{id,status:st});render();toast(`Moved to ${to||'No status'}`,async()=>{await put('pieces',{id,status:before});render()})});
@@ -1030,15 +1068,16 @@ V.addEventListener('dragstart',e=>{if(TAB!=='pipeline')return;
  const gh=e.target.closest&&e.target.closest('[data-gdrag]');
  if(gh){PD={kind:'group',id:gh.dataset.gdrag};gh.closest('.grp').classList.add('gdragging')}
  else{const c=e.target.closest&&e.target.closest('[data-piece]');if(!c)return;PD={kind:'card',id:c.dataset.piece,from:c.closest('[data-grp]').dataset.grp};c.classList.add('dragging')}
- e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',PD.id)}catch(_){}});
+ e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',PD.id)}catch(_){}held(e,overPipe)});
 V.addEventListener('dragend',()=>{if(TAB!=='pipeline')return;PD=null;clearIns();V.querySelectorAll('.dragging,.gdragging').forEach(x=>x.classList.remove('dragging','gdragging'))});
-V.addEventListener('dragover',e=>{if(TAB!=='pipeline'||!PD)return;const sec=e.target.closest('[data-grp]');if(!sec)return;e.preventDefault();clearIns();
- if(PD.kind==='group'){if(sec.dataset.grp===PD.id)return;const r=sec.getBoundingClientRect();sec.classList.add(e.clientY<r.top+r.height/2?'gins-t':'gins-u');return}
- const c=e.target.closest('[data-piece]');if(c&&c.dataset.piece!==PD.id&&!sec.classList.contains('shut'))c.classList.add('ins-'+cardSide(c,e));else sec.classList.add('over')});
-V.addEventListener('drop',async e=>{if(TAB!=='pipeline'||!PD)return;const sec=e.target.closest('[data-grp]');if(!sec){PD=null;clearIns();return}e.preventDefault();const d=PD;PD=null;
+function overPipe(e){if(!PD)return false;const n=hit(e),sec=n&&n.closest('[data-grp]');clearIns();if(!sec)return false;
+ if(PD.kind==='group'){if(sec.dataset.grp===PD.id)return true;const r=sec.getBoundingClientRect();sec.classList.add(e.clientY<r.top+r.height/2?'gins-t':'gins-u');return true}
+ const c=n.closest('[data-piece]');if(c&&c.dataset.piece!==PD.id&&!sec.classList.contains('shut'))c.classList.add('ins-'+cardSide(c,e));else sec.classList.add('over');return true}
+for(const t of['dragenter','dragover'])V.addEventListener(t,e=>{if(TAB==='board'?dragId&&overCol(e):TAB==='pipeline'&&overPipe(e))e.preventDefault()});
+V.addEventListener('drop',async e=>{if(TAB!=='pipeline'||!PD)return;const n=hit(e),sec=n.closest('[data-grp]');if(!sec){PD=null;clearIns();return}e.preventDefault();const d=PD;PD=null;
  if(d.kind==='group'){const to=sec.dataset.grp;clearIns();if(to===d.id){render();return}const r=sec.getBoundingClientRect();const after=e.clientY>=r.top+r.height/2;
   const g=groupOrder().filter(x=>x!==d.id);g.splice(g.indexOf(to)+(after?1:0),0,d.id);GORD=g;saveLayout();render();return}
- const to=sec.dataset.grp;const c=e.target.closest('[data-piece]');const side=c&&c.dataset.piece!==d.id&&!sec.classList.contains('shut')?cardSide(c,e):null;clearIns();
+ const to=sec.dataset.grp;const c=n.closest('[data-piece]');const side=c&&c.dataset.piece!==d.id&&!sec.classList.contains('shut')?cardSide(c,e):null;clearIns();
  const all=userSort([...D.pieces]).map(x=>x.id).filter(x=>x!==d.id);
  if(side){all.splice(all.indexOf(c.dataset.piece)+(side==='r'||side==='u'?1:0),0,d.id)}
  else{const inG=[...sec.querySelectorAll('[data-piece]')].map(x=>x.dataset.piece).filter(x=>x!==d.id);
